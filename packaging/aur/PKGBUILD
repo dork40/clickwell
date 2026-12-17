@@ -1,0 +1,21 @@
+pkgname=clickwell
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Mouse speed, acceleration, scrolling, buttons and click debounce for Linux desktops"
+arch=('any')
+url="https://github.com/dork40/clickwell"
+license=('MIT')
+depends=('python' 'python-gobject' 'gtk4' 'libadwaita' 'python-evdev')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+    cd "$pkgname-$pkgver"
+    local site=$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+    install -d "$pkgdir$site"
+    cp -r clickwell "$pkgdir$site/"
+    install -Dm755 bin/clickwell "$pkgdir/usr/bin/clickwell"
+    install -Dm644 data/io.github.dork40.Clickwell.desktop -t "$pkgdir/usr/share/applications/"
+    install -Dm644 data/io.github.dork40.Clickwell.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+    install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

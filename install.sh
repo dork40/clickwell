@@ -1,0 +1,36 @@
+#!/bin/sh
+# Clickwell installer: ./install.sh   (or ./install.sh --uninstall)
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+share=${XDG_DATA_HOME:-$HOME/.local/share}
+dest=$share/clickwell
+bin=$HOME/.local/bin
+
+if [ "$1" = "--uninstall" ]; then
+    systemctl --user disable --now clickwell-debounce.service 2>/dev/null || true
+    rm -rf "$dest" "$bin/clickwell" "$share/applications/io.github.dork40.Clickwell.desktop" \
+           "$share/icons/hicolor/scalable/apps/io.github.dork40.Clickwell.svg"
+    echo "Clickwell removed. Your settings are still in ~/.config/clickwell."
+    exit 0
+fi
+
+need() { /usr/bin/python3 -c "$1" 2>/dev/null; }
+if ! need "import gi; gi.require_version('Adw','1')" || ! need "import evdev"; then
+    echo "Installing dependencies (GTK4, libadwaita, python-gobject, python-evdev)..."
+    if   command -v pacman  >/dev/null; then sudo pacman -S --needed --noconfirm python-gobject gtk4 libadwaita python-evdev
+    elif command -v dnf     >/dev/null; then sudo dnf install -y python3-gobject gtk4 libadwaita python3-evdev
+    elif command -v apt-get >/dev/null; then sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-evdev
+    elif command -v zypper  >/dev/null; then sudo zypper install -y python3-gobject typelib-1_0-Adw-1 python3-evdev
+    else echo "Install python-gobject, gtk4, libadwaita and python-evdev with your package manager, then run this again."; exit 1
+    fi
+fi
+
+mkdir -p "$dest" "$bin" "$share/applications" "$share/icons/hicolor/scalable/apps"
+rm -rf "$dest/clickwell"
+cp -r "$here/clickwell" "$dest/"
+install -m755 "$here/bin/clickwell" "$dest/clickwell-bin"
+ln -sf "$dest/clickwell-bin" "$bin/clickwell"
+install -m644 "$here/data/io.github.dork40.Clickwell.desktop" "$share/applications/"
+install -m644 "$here/data/io.github.dork40.Clickwell.svg" "$share/icons/hicolor/scalable/apps/"
+command -v update-desktop-database >/dev/null && update-desktop-database "$share/applications" 2>/dev/null || true
+echo "Clickwell installed. Open it from your app menu."

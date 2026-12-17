@@ -1,0 +1,73 @@
+<div align="center">
+
+<img src="data/io.github.dork40.Clickwell.svg" width="96">
+
+# Clickwell
+
+Mouse settings for Linux: speed, acceleration, scrolling, buttons, and click debounce.
+
+![license](https://img.shields.io/badge/license-MIT-blue) ![gtk](https://img.shields.io/badge/GTK-4-informational)
+
+<img src="docs/screenshot.png" width="460">
+
+</div>
+
+```sh
+git clone https://github.com/dork40/clickwell && cd clickwell && ./install.sh
+```
+
+## What it does
+
+| | |
+|---|---|
+| Speed | -1 to +1, applied as you drag |
+| Acceleration | on (adaptive) or off (flat, 1:1, good for games) |
+| Scrolling | natural scrolling and scroll speed |
+| Buttons | left-handed, middle click by pressing left + right together |
+| Click debounce | 0–80 ms per mouse, for worn switches that double-click or drop drags |
+| Click test | CPS counter (now + best) and the time between clicks, so you can spot a double-click |
+
+Pick **All mice** or one mouse. Changes apply instantly and are kept after a restart.
+
+<details>
+<summary>Desktops</summary>
+
+| Desktop | How it's applied | Per mouse |
+|---|---|---|
+| Hyprland (Lua or classic config) | `hyprctl`, plus one include line in your config | yes |
+| Sway | `swaymsg`, plus an `include` line | yes |
+| KDE Plasma (Wayland) | KWin D-Bus + `kcminputrc` | yes |
+| GNOME and friends | `gsettings` | no, one setting for all |
+| Any X11 desktop | `xinput` (libinput driver), re-applied at login | yes |
+
+Clickwell only adds one line to your Hyprland or Sway config, and saves a copy of the original
+next to it as `*.bak-clickwell` first. Everything else lives in its own file.
+</details>
+
+<details>
+<summary>How the debounce works</summary>
+
+The mouse is taken over and its events pass through a virtual copy with the same name. The first
+press or release of a button goes through straight away, then further changes of that button are
+ignored for the time you set. If the button really did change during that window, the real state
+is sent when it ends, so a button can't get stuck. It runs as the `clickwell-debounce` user
+service and only while at least one mouse has debounce on. If it ever stops, the mouse goes back
+to normal by itself.
+
+Needs read access to `/dev/input/event*` (the `input` group) and `/dev/uinput`, which most
+desktops already give the logged-in user.
+</details>
+
+<details>
+<summary>Not included</summary>
+
+DPI, polling rate and RGB live inside the mouse and every brand speaks its own protocol, so
+Clickwell doesn't touch them. Use the maker's tool, or OpenRGB / libratbag where they support
+your mouse.
+</details>
+
+## Uninstall
+
+```sh
+./install.sh --uninstall
+```

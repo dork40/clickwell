@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Clickwell
+Comment=Mouse speed, scrolling, buttons and click debounce
+Exec=clickwell
+Icon=io.github.dork40.Clickwell
+Categories=Settings;HardwareSettings;
+Keywords=mouse;pointer;sensitivity;acceleration;scroll;debounce;double click;
+StartupNotify=true

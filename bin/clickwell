@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+import os
+import sys
+here = os.path.dirname(os.path.realpath(__file__))
+for root in (here, os.path.join(here, "..")):          # installed copy, or a git checkout
+    if os.path.isfile(os.path.join(root, "clickwell", "__init__.py")):
+        sys.path.insert(0, os.path.abspath(root))
+        break
+from clickwell.app import main
+sys.exit(main())

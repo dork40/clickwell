@@ -102,3 +102,41 @@ def test_buttons_independent():
 
 def test_norm_matches_hyprland_names():
     assert norm("HP, Inc HyperX Pulsefire Haste") == "hp--inc-hyperx-pulsefire-haste"
+
+
+# --- HyperX lighting -------------------------------------------------------
+from clickwell import hyperx  # noqa: E402
+
+
+def test_hyperx_packets_match_capture():
+    setup, color, end = hyperx.frame((0xff, 0x00, 0x00))
+    assert all(len(p) == 64 for p in (setup, color, end))
+    assert setup.hex().rstrip("0") == "04f2000000000000" + "02"
+    assert color[:9].hex() == "81ff00000000000002" and not color[9:].strip(b"\0")
+    assert end == bytes(64)
+
+
+def test_hyperx_white_and_off_and_brightness():
+    assert hyperx.frame((255, 255, 255))[1][:4].hex() == "81ffffff"
+    assert hyperx.frame((255, 255, 255), effect="off")[1][:4].hex() == "81000000"
+    assert hyperx.frame((255, 128, 0), brightness=50)[1][:4].hex() == "81804000"
+    assert hyperx.scale((10, 20, 30), 0) == (0, 0, 0)
+
+
+def test_hyperx_validation():
+    import pytest
+    with pytest.raises(ValueError):
+        hyperx.color_packet(256, 0, 0)
+    with pytest.raises(ValueError):
+        hyperx.frame((0, 0, 0), effect="rainbow")
+    assert hyperx.parse_hex("#00FF7f") == (0, 255, 127)
+
+
+def test_hyperx_find_device(tmp_path):
+    d = tmp_path / "3-1"
+    d.mkdir()
+    for k, v in {"idVendor": "03f0", "idProduct": "0f8f", "busnum": "3", "devnum": "2"}.items():
+        (d / k).write_text(v + "\n")
+    assert hyperx.find_device(str(tmp_path)) == "/dev/bus/usb/003/002"
+    (d / "idProduct").write_text("1234\n")
+    assert hyperx.find_device(str(tmp_path)) is None

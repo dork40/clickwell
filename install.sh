@@ -8,6 +8,7 @@ bin=$HOME/.local/bin
 
 if [ "$1" = "--uninstall" ]; then
     systemctl --user disable --now clickwell-debounce.service 2>/dev/null || true
+    [ -f /etc/udev/rules.d/70-clickwell-hyperx.rules ] && sudo rm -f /etc/udev/rules.d/70-clickwell-hyperx.rules
     rm -rf "$dest" "$bin/clickwell" "$share/applications/io.github.dork40.Clickwell.desktop" \
            "$share/icons/hicolor/scalable/apps/io.github.dork40.Clickwell.svg"
     echo "Clickwell removed. Your settings are still in ~/.config/clickwell."
@@ -32,5 +33,14 @@ install -m755 "$here/bin/clickwell" "$dest/clickwell-bin"
 ln -sf "$dest/clickwell-bin" "$bin/clickwell"
 install -m644 "$here/data/io.github.dork40.Clickwell.desktop" "$share/applications/"
 install -m644 "$here/data/io.github.dork40.Clickwell.svg" "$share/icons/hicolor/scalable/apps/"
+# Lighting for HyperX Pulsefire Haste needs write access to its USB device node.
+rules=/etc/udev/rules.d/70-clickwell-hyperx.rules
+if ! cmp -s "$here/data/70-clickwell-hyperx.rules" "$rules" 2>/dev/null; then
+    echo "Installing udev rule for mouse lighting (needs sudo)..."
+    if sudo install -m644 "$here/data/70-clickwell-hyperx.rules" "$rules"; then
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=03f0 --attr-match=idProduct=0f8f || true
+    fi
+fi
 command -v update-desktop-database >/dev/null && update-desktop-database "$share/applications" 2>/dev/null || true
 echo "Clickwell installed. Open it from your app menu."

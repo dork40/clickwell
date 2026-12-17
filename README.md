@@ -26,6 +26,7 @@ git clone https://github.com/dork40/clickwell && cd clickwell && ./install.sh
 | Buttons | left-handed, middle click by pressing left + right together |
 | Click debounce | 0–80 ms per mouse, for worn switches that double-click or drop drags |
 | Click test | CPS counter (now + best) and the time between clicks, so you can spot a double-click |
+| Lighting | colour, brightness and on/off for the HyperX Pulsefire Haste (shown only when one is plugged in) |
 
 Pick **All mice** or one mouse. Changes apply instantly and are kept after a restart.
 
@@ -59,11 +60,21 @@ desktops already give the logged-in user.
 </details>
 
 <details>
+<summary>Mouse lighting</summary>
+
+Supported: HyperX Pulsefire Haste (wired, USB `03f0:0f8f`). The protocol was worked out from
+USB captures of HyperX NGENUITY, see [docs/hyperx-protocol.md](docs/hyperx-protocol.md).
+`install.sh` adds a udev rule (`/etc/udev/rules.d/70-clickwell-hyperx.rules`, `TAG+="uaccess"`)
+so you can change the colour without root; replug the mouse once afterwards. From a terminal:
+`python3 -m clickwell.hyperx ff8800 [brightness%]` or `python3 -m clickwell.hyperx off`.
+</details>
+
+<details>
 <summary>Not included</summary>
 
-DPI, polling rate and RGB live inside the mouse and every brand speaks its own protocol, so
-Clickwell doesn't touch them. Use the maker's tool, or OpenRGB / libratbag where they support
-your mouse.
+DPI, polling rate and lighting for other mice live inside the mouse and every brand speaks its
+own protocol, so Clickwell doesn't touch them. Use the maker's tool, or OpenRGB / libratbag where
+they support your mouse.
 </details>
 
 ## Uninstall

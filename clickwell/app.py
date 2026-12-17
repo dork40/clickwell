@@ -6,9 +6,9 @@ import sys
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
-from . import backends, VERSION  # noqa: E402
+from . import backends, hyperx, VERSION  # noqa: E402
 from .backends import ALL  # noqa: E402
 
 APP_ID = "io.github.dork40.Clickwell"
@@ -127,6 +127,8 @@ class Window(Adw.ApplicationWindow):
                                   "middle_emu", "middle_emu" in has)
         page.add(g)
 
+        self.lighting_group(page)
+
         g = Adw.PreferencesGroup(title="Click debounce",
                                  description="If one click sometimes counts as two, or drags let go by "
                                              "themselves, raise this until it stops. 0 = off.")
@@ -160,6 +162,63 @@ class Window(Adw.ApplicationWindow):
         page.add(self._wrap(foot))
         self.load()
 
+    # ---------------------------------------------------------- lighting
+    LIGHT_FILE = backends.CONF / "clickwell" / "lighting.json"
+
+    def lighting_group(self, page):
+        """Colour controls for supported RGB mice (HyperX Pulsefire Haste). Hidden otherwise."""
+        if not hyperx.find_device():
+            return
+        import json
+        try:
+            self.light = json.loads(self.LIGHT_FILE.read_text())
+        except (OSError, ValueError):
+            self.light = {"color": "ffffff", "brightness": 100, "effect": "solid"}
+        ok = hyperx.available()
+        g = Adw.PreferencesGroup(title="Lighting",
+                                 description="HyperX Pulsefire Haste" if ok else
+                                 "No permission to change the colour. Run ./install.sh again, "
+                                 "then unplug and replug the mouse.")
+        row = Adw.ActionRow(title="Colour")
+        rgba = Gdk.RGBA()
+        rgba.parse("#" + self.light["color"])
+        self.light_btn = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False), rgba=rgba,
+                                               valign=Gtk.Align.CENTER)
+        self.light_btn.connect("notify::rgba", lambda *_: self.on_light())
+        row.add_suffix(self.light_btn)
+        g.add(row)
+        self.light_bright = self.slider(g, "Brightness", None, 0, 100, 5, None,
+                                        lambda v: f"{v:.0f} %", ok)
+        self.light_bright.set_value(self.light["brightness"])
+        self.light_on = Adw.SwitchRow(title="Light on", active=self.light["effect"] != "off")
+        self.light_on.connect("notify::active", lambda *_: self.on_light())
+        g.add(self.light_on)
+        for w in (row, self.light_on):
+            w.set_sensitive(ok)
+        page.add(g)
+        self.light_ready = True
+
+    def on_light(self):
+        """Coalesce rapid changes (slider drags) into one write every 80 ms at most."""
+        if getattr(self, "light_ready", False) and not getattr(self, "light_pending", False):
+            self.light_pending = True
+            GLib.timeout_add(80, self.apply_light)
+
+    def apply_light(self):
+        self.light_pending = False
+        import json
+        c = self.light_btn.get_rgba()
+        self.light = {"color": "%02x%02x%02x" % tuple(round(x * 255) for x in (c.red, c.green, c.blue)),
+                      "brightness": int(self.light_bright.get_value()),
+                      "effect": "solid" if self.light_on.get_active() else "off"}
+        try:
+            hyperx.Mouse().set(hyperx.parse_hex(self.light["color"]), self.light["brightness"],
+                               self.light["effect"])
+            backends.write_atomic(self.LIGHT_FILE, json.dumps(self.light))
+        except OSError as e:
+            self.toasts.add_toast(Adw.Toast(title=f"Couldn't set the colour: {e.strerror or e}"))
+        return False
+
     # ---------------------------------------------------------- widgets
     @staticmethod
     def _wrap(w):
@@ -182,7 +241,9 @@ class Window(Adw.ApplicationWindow):
         def changed(s):
             v = s.get_value()
             val.set_label(fmt(v))
-            if not self.syncing:
+            if key is None:
+                self.on_light()
+            elif not self.syncing:
                 self.set(key, round(v, 3) if key != "debounce_ms" else int(round(v)))
         scale.connect("value-changed", changed)
         row.add_suffix(scale)
@@ -197,7 +258,9 @@ class Window(Adw.ApplicationWindow):
         row.set_sensitive(ok)
 
         def changed(r, _p):
-            if not self.syncing:
+            if key is None:
+                self.on_light()
+            elif not self.syncing:
                 self.set(key, ("adaptive" if r.get_active() else "flat") if key == "accel" else r.get_active())
         row.connect("notify::active", changed)
         group.add(row)

@@ -1,0 +1,2 @@
+# Clickwell: let the logged-in user set the lighting of a HyperX Pulsefire Haste (USB 03f0:0f8f)
+SUBSYSTEM=="usb", ATTR{idVendor}=="03f0", ATTR{idProduct}=="0f8f", TAG+="uaccess"

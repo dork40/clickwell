@@ -65,7 +65,9 @@ desktops already give the logged-in user.
 Supported: HyperX Pulsefire Haste (wired, USB `03f0:0f8f`). The protocol was worked out from
 USB captures of HyperX NGENUITY, see [docs/hyperx-protocol.md](docs/hyperx-protocol.md).
 `install.sh` adds a udev rule (`/etc/udev/rules.d/70-clickwell-hyperx.rules`, `TAG+="uaccess"`)
-so you can change the colour without root; replug the mouse once afterwards. From a terminal:
+so you can change the colour without root; replug the mouse once afterwards. The colour is
+saved into the mouse itself, so it stays after Clickwell closes, after a reboot and on other PCs.
+From a terminal:
 `python3 -m clickwell.hyperx ff8800 [brightness%]` or `python3 -m clickwell.hyperx off`.
 </details>
 

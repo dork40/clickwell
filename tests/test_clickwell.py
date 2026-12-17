@@ -140,3 +140,16 @@ def test_hyperx_find_device(tmp_path):
     assert hyperx.find_device(str(tmp_path)) == "/dev/bus/usb/003/002"
     (d / "idProduct").write_text("1234\n")
     assert hyperx.find_device(str(tmp_path)) is None
+
+
+def test_save_sequence_matches_ngenuity_capture():
+    from clickwell import hyperx
+    seq = hyperx.save_sequence((255, 255, 255))
+    assert len(seq) == 208 and all(len(p) == 64 for k, p in seq if k == "set")
+    sets = [p for k, p in seq if k == "set"]
+    assert sets[0][:2] == bytes([0x04, 0x56]) and sets[-1][:2] == bytes([0x04, 0x25])
+    assert sum(1 for p in sets if p[:4] == bytes([0x80, 255, 255, 255])) == 60
+    assert any(p[:2] == bytes([0x04, 0x53]) and p[8] == 0xB4 for p in sets)
+    red = hyperx.save_sequence((255, 0, 0))
+    assert [k for k, _ in red] == [k for k, _ in seq]           # only the colour changes
+    assert sum(1 for k, p in red if k == "set" and p[:4] == bytes([0x80, 255, 0, 0])) == 60

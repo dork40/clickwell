@@ -217,6 +217,29 @@ class Window(Adw.ApplicationWindow):
             backends.write_atomic(self.LIGHT_FILE, json.dumps(self.light))
         except OSError as e:
             self.toasts.add_toast(Adw.Toast(title=f"Couldn't set the colour: {e.strerror or e}"))
+            return False
+        # The live colour only lasts while something keeps re-sending it, so once you stop
+        # changing things for a moment, store it in the mouse itself (takes ~1.5 s, off the UI thread).
+        if getattr(self, "light_save_id", None):
+            GLib.source_remove(self.light_save_id)
+        self.light_save_id = GLib.timeout_add(700, self.save_light)
+        return False
+
+    def save_light(self):
+        import threading
+        self.light_save_id = None
+        want = dict(self.light)
+
+        def work():
+            err = None
+            try:
+                hyperx.Mouse().save(hyperx.parse_hex(want["color"]), want["brightness"], want["effect"])
+            except OSError as e:
+                err = e.strerror or str(e)
+            if err:
+                GLib.idle_add(lambda: self.toasts.add_toast(
+                    Adw.Toast(title=f"Couldn't save the colour to the mouse: {err}")) and False)
+        threading.Thread(target=work, daemon=True).start()
         return False
 
     # ---------------------------------------------------------- widgets

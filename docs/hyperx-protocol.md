@@ -33,10 +33,31 @@ One lighting frame is three packets (zero-padded to 64 bytes):
 Examples seen: red `81ff0000…02`, green `8132ff00…02`, blue `810068ff…02`,
 white `81ffffff…02`, off `81000000…02`.
 
-NGENUITY re-sends the frame about 15 times per second (it renders its effects
-on the host). For a static colour one frame is enough; Clickwell sends a frame
-only when you change something, so no background process talks to the mouse.
-After a replug the mouse shows the effect stored in its memory again.
+NGENUITY re-sends the frame about 15 times per second, and OpenRGB's driver for
+this mouse notes it falls back to its stored effect a few seconds after the last
+frame. So Clickwell uses direct frames only for instant feedback while you change
+things, then stores the colour with the save sequence below. Nothing keeps
+talking to the mouse afterwards.
+
+## Save to mouse (what makes it stick)
+
+Replayed packet for packet from NGENUITY. Two captured saves (blue, white) differ
+only in the colour bytes and the brightness byte of the settings block.
+
+1. `04 56 … [8]=01`, GET, GET (the second GET returns the stored settings block)
+2. `04 57 … 01`, GET, settings block `00… [12]=fc … aa 55`, `04 02 … aa 55`, GET
+3. `04 55 … 01`, GET, `00… [12]=01 … aa 55`, `04 02 … aa 55`, GET
+4. `04 53 … [8]=b4`, GET, then 60 × (`80 RR GG BB`, 32 zero bytes + `80 RR GG BB`, zeros) = 0xb4 packets
+5. `04 02 … aa 55`, GET (the reply carries a checksum of the uploaded effect:
+   `0402 0001 98a2 01…` for white, `88b3 00…` for red)
+6. `04 23 … 01`, GET, `08 … 00 23 00 78 aa 55`, `04 21 … 01`, GET, zeros,
+   `00 … aa 55`, `04 02 … aa 55`, GET, `04 25 … 07`, GET
+
+Every GET is `bmRequestType=0xa1`, `GET_REPORT`, `wValue=0x0300`, `wIndex=3`, 64 bytes.
+The mouse echoes each `04 xx` command with status byte `[3]=01`.
+
+Verified on the real mouse: Clickwell's save gets byte-identical replies to
+NGENUITY's for the same colour, and the effect checksum changes with the colour.
 
 ## Other traffic seen (not used by Clickwell)
 
@@ -44,7 +65,4 @@ After a replug the mouse shows the effect stored in its memory again.
   `03 00… [12]=brightness (0x77 at 50 %, 0xfc at 100 %) …` ending in `aa 55`,
   then `04 02 … aa 55`. Bytes 12..48 also carry DPI/other settings, so
   Clickwell applies brightness by scaling the RGB values instead.
-* "Save to Mouse": `04 56`, `04 57`, a `00…aa55` settings block, `04 55`, `04 53 … b4`
-  followed by a stream of `80 RR GG BB` effect frames, then `04 23`, `08 …`, `04 21`,
-  `04 25 … 07`. Not needed for live colour.
 * GET_REPORT (`0xa1`) on interface 3 is used by NGENUITY after some `04 xx` requests.

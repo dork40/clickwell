@@ -6,17 +6,26 @@ to interface 3. Interface 3 has only an interrupt-OUT endpoint, so the kernel's
 usbhid refuses to bind it and no hidraw node exists; we talk to it through usbfs
 (/dev/bus/usb/BBB/DDD) with plain ioctls, no extra libraries.
 
-Direct colour = three packets: SETUP (04 f2, byte 8 = 02), COLOR (81 R G B, byte 8 = 02), and
-an all-zero packet, exactly as NGENUITY sends them. The colour stays until the
-next command or until the mouse is replugged (then the colour saved on the mouse
-comes back), so no keepalive is needed.
+Two ways to set a colour, both exactly as NGENUITY does it:
+
+* direct: SETUP (04 f2), COLOR (81 R G B), zero packet. Instant, but NGENUITY keeps
+  re-sending it ~15x a second, and OpenRGB's driver for this mouse documents that the
+  mouse drops back to its stored effect after a few seconds without it.
+* save: NGENUITY's "Save to Mouse" sequence (replayed packet for packet; only the colour
+  differs between two captured saves). Writes the colour into the mouse's memory, so it
+  stays with no program running and survives a replug.
+
+Clickwell sends a direct frame while you drag (instant feedback) and saves once you stop.
 """
 import ctypes
 import fcntl
 import os
 import struct
+import threading
+import time
 
 VENDOR, PRODUCT = 0x03F0, 0x0F8F
+_LOCK = threading.Lock()   # never interleave a live frame with a save
 INTERFACE = 3
 PACKET = 64
 
@@ -65,6 +74,47 @@ def frame(rgb, brightness=100, effect="solid"):
         raise ValueError(f"unknown effect {effect!r}")
     rgb = (0, 0, 0) if effect == "off" else scale(rgb, brightness)
     return [setup_packet(), color_packet(*rgb), end_packet()]
+
+
+# NGENUITY "Save to Mouse", from two captures (blue and white) that differ only in the colour.
+# Tokens: G = GET_REPORT read, A/B = colour frames, Z = zero packet, S:<hex> = literal packet.
+_SAVE = (
+    "S:045600000000000001 G G S:045700000000000001 G "
+    "S:000000000000000000000000fc000000000f0000040008001100230000000000ff0000000000ff00ffff000000ff"
+    "00000000000000000000000000000000aa55 S:0402|aa55 G S:045500000000000001 G "
+    "S:00000000000000000000000001|aa55 S:0402|aa55 G S:0453000000000000b4 G "
+    + "A B Z " * 60 +
+    "S:0402|aa55 G S:042300000000000001 G S:0800|230078aa55 S:042100000000000001 G Z "
+    "S:00|aa55 S:0402|aa55 G S:042500000000000007 G"
+)
+
+
+def _literal(tok):
+    """'head|tail' -> head + zeros + tail (64 bytes); plain hex -> zero padded."""
+    if "|" in tok:
+        head, tail = (bytes.fromhex(x) for x in tok.split("|"))
+        return head + bytes(PACKET - len(head) - len(tail)) + tail
+    return _pad(bytes.fromhex(tok))
+
+
+def save_sequence(rgb):
+    """[('set', packet) | ('get', None)] that stores a solid colour in the mouse."""
+    r, g, b = (_byte(c, "colour") for c in rgb)
+    a = _pad([0x80, r, g, b])
+    bb = bytes(32) + _pad([0x80, r, g, b])[:32]
+    out = []
+    for tok in _SAVE.split():
+        if tok == "G":
+            out.append(("get", None))
+        elif tok == "A":
+            out.append(("set", a))
+        elif tok == "B":
+            out.append(("set", bb))
+        elif tok == "Z":
+            out.append(("set", end_packet()))
+        else:
+            out.append(("set", _literal(tok[2:])))
+    return out
 
 
 def parse_hex(s):
@@ -122,6 +172,10 @@ class Mouse:
             raise FileNotFoundError("HyperX Pulsefire Haste not connected")
 
     def send(self, packets):
+        with _LOCK:
+            self._send(packets)
+
+    def _send(self, packets):
         fd = os.open(self.path, os.O_RDWR)
         try:
             for p in packets:
@@ -135,8 +189,35 @@ class Mouse:
         finally:
             os.close(fd)
 
+    def run(self, ops):
+        """Mixed SET_REPORT / GET_REPORT sequence (the save routine reads acks between writes)."""
+        with _LOCK:
+            self._run(ops)
+
+    def _run(self, ops):
+        fd = os.open(self.path, os.O_RDWR)
+        try:
+            for kind, p in ops:
+                if kind == "set":
+                    buf = ctypes.create_string_buffer(bytes(p), len(p))
+                    ct = _CtrlTransfer(0x21, 0x09, 0x0300, INTERFACE, len(p), 1000,
+                                       ctypes.cast(buf, ctypes.c_void_p))
+                else:
+                    buf = ctypes.create_string_buffer(PACKET)
+                    ct = _CtrlTransfer(0xA1, 0x01, 0x0300, INTERFACE, PACKET, 1000,
+                                       ctypes.cast(buf, ctypes.c_void_p))
+                fcntl.ioctl(fd, USBDEVFS_CONTROL, ct)
+                time.sleep(0.002)
+        finally:
+            os.close(fd)
+
     def set(self, rgb, brightness=100, effect="solid"):
         self.send(frame(rgb, brightness, effect))
+
+    def save(self, rgb, brightness=100, effect="solid"):
+        """Store the colour in the mouse (stays after the app closes and after a replug)."""
+        rgb = (0, 0, 0) if effect == "off" else scale(rgb, brightness)
+        self.run(save_sequence(rgb))
 
 
 def available():
@@ -148,13 +229,12 @@ def main(argv=None):
     import sys
     a = list(sys.argv[1:] if argv is None else argv)
     if not a:
-        print("usage: python3 -m clickwell.hyperx RRGGBB [brightness%] | off")
+        print("usage: python3 -m clickwell.hyperx RRGGBB [brightness%] | off   (sets and saves to the mouse)")
         return 2
     m = Mouse()
-    if a[0] == "off":
-        m.set((0, 0, 0), effect="off")
-    else:
-        m.set(parse_hex(a[0]), int(a[1]) if len(a) > 1 else 100)
+    rgb, br = ((0, 0, 0), 100) if a[0] == "off" else (parse_hex(a[0]), int(a[1]) if len(a) > 1 else 100)
+    m.set(rgb, br)
+    m.save(rgb, br)
     return 0
 
 

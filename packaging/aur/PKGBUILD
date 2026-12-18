@@ -6,12 +6,12 @@ pkgdesc="Mouse speed, acceleration, scrolling, buttons, click debounce and per-a
 arch=('any')
 url="https://github.com/dork40/clickwell"
 license=('MIT')
-depends=('python' 'python-gobject' 'gtk4' 'libadwaita' 'python-evdev' 'glib2' 'hicolor-icon-theme')
+depends=('python' 'python-gobject' 'gtk4' 'libadwaita' 'python-evdev' 'glib2' 'gdk-pixbuf2' 'hicolor-icon-theme')
 optdepends=('libratbag: DPI, polling rate, buttons and LEDs on many gaming mice'
             'openrgb: RGB lighting on many more mice')
 checkdepends=('python-pytest')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('09b4d066bd2441a11578b8df06355807e1504c9f55242a4457322832908a4a64')
 
 check() {
     cd "$pkgname-$pkgver"

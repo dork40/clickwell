@@ -62,4 +62,4 @@ modules:
       - type: git
         url: https://github.com/dork40/clickwell.git
         tag: v1.2.0
-        commit: COMMIT_PLACEHOLDER
+        commit: c72cea961a8fb763c8777015130e3f4cbb5bb81a

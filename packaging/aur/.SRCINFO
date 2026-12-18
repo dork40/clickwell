@@ -1,0 +1,22 @@
+pkgbase = clickwell
+	pkgdesc = Mouse speed, acceleration, scrolling, buttons, click debounce and per-app profiles for Linux desktops
+	pkgver = 1.2.0
+	pkgrel = 1
+	url = https://github.com/dork40/clickwell
+	arch = any
+	license = MIT
+	checkdepends = python-pytest
+	depends = python
+	depends = python-gobject
+	depends = gtk4
+	depends = libadwaita
+	depends = python-evdev
+	depends = glib2
+	depends = gdk-pixbuf2
+	depends = hicolor-icon-theme
+	optdepends = libratbag: DPI, polling rate, buttons and LEDs on many gaming mice
+	optdepends = openrgb: RGB lighting on many more mice
+	source = clickwell-1.2.0.tar.gz::https://github.com/dork40/clickwell/archive/refs/tags/v1.2.0.tar.gz
+	sha256sums = 09b4d066bd2441a11578b8df06355807e1504c9f55242a4457322832908a4a64
+
+pkgname = clickwell

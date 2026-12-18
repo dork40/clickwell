@@ -176,6 +176,10 @@ class Window(Adw.ApplicationWindow):
         page.add(g)
 
         foot = Gtk.Label(label=f"Clickwell {VERSION}", css_classes=["dim-label", "caption"], margin_top=6)
+        # ---- per-app profiles (profile_ui.py)
+        from .profile_ui import ProfilesUI
+        self.profiles_ui = ProfilesUI(page, self.toasts, no_wheel)
+
         page.add(self._wrap(foot))
         self.load()
 
@@ -563,6 +567,9 @@ def main(argv=None):
     if "--debounce" in argv:
         from . import debounce
         return debounce.main()
+    if set(argv) & {"--daemon", "--toggle", "--status"}:   # background mode / quick profile toggle
+        from . import daemon
+        return daemon.cli(argv)
     if "--apply" in argv:                       # re-apply saved settings (X11 login)
         b = backends.detect()
         return 1 if b.apply(backends.load_state(), ALL) else 0

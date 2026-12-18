@@ -95,3 +95,14 @@ HyperX protocol: [docs/hyperx-protocol.md](docs/hyperx-protocol.md). `install.sh
 ```sh
 ./install.sh --uninstall
 ```
+
+## Profiles and background mode
+
+Profiles are named sets of pointer speed, acceleration, scroll speed and (on mice with hardware DPI) DPI.
+Give a profile some app window classes and it switches on while that app has focus (Hyprland and Sway;
+on GNOME/KDE profiles work through the quick toggle only). Turn on **Run in background** to keep switching
+with the window closed: that enables the `clickwell` user service (`clickwell --daemon`), which also shows a
+tray icon when your panel has one (left click opens Clickwell, right click toggles Gaming mode).
+
+`clickwell --toggle gaming` flips the Gaming quick profile (flat acceleration) and prints 1/0;
+`clickwell --status gaming` prints 1 or 0, handy for panel buttons.

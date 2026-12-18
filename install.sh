@@ -7,7 +7,7 @@ dest=$share/clickwell
 bin=$HOME/.local/bin
 
 if [ "$1" = "--uninstall" ]; then
-    systemctl --user disable --now clickwell-debounce.service 2>/dev/null || true
+    systemctl --user disable --now clickwell-debounce.service clickwell.service 2>/dev/null || true
     [ -f /etc/udev/rules.d/70-clickwell-hyperx.rules ] && sudo rm -f /etc/udev/rules.d/70-clickwell-hyperx.rules
     rm -rf "$dest" "$bin/clickwell" "$share/applications/io.github.dork40.Clickwell.desktop" \
            "$share/icons/hicolor/scalable/apps/io.github.dork40.Clickwell.svg"

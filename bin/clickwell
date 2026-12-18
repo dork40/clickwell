@@ -6,5 +6,8 @@ for root in (here, os.path.join(here, "..")):          # installed copy, or a gi
     if os.path.isfile(os.path.join(root, "clickwell", "__init__.py")):
         sys.path.insert(0, os.path.abspath(root))
         break
+if set(sys.argv[1:]) & {"--status", "--toggle", "--daemon"}:   # fast path: no GTK import (panels poll --status)
+    from clickwell.daemon import cli
+    sys.exit(cli(sys.argv[1:]))
 from clickwell.app import main
 sys.exit(main())

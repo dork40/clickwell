@@ -9,7 +9,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
-from . import backends, devices, hyperx, extra, VERSION  # noqa: E402
+from . import backends, devices, hyperx, extra, ui_extras, VERSION  # noqa: E402
 from .backends import ALL  # noqa: E402
 
 APP_ID = "io.github.dork40.Clickwell"
@@ -30,31 +30,9 @@ def pretty(name):
 
 
 def debounce_service(state):
-    """Start, restart or stop the user service that runs the click filter."""
-    unit = backends.CONF / "systemd" / "user" / "clickwell-debounce.service"
-    pkg_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    backends.write_atomic(unit, f"""[Unit]
-Description=Clickwell click debounce
-PartOf=graphical-session.target
-
-[Service]
-Environment=PYTHONPATH={pkg_parent}
-ExecStart=/usr/bin/python3 -u -m clickwell --debounce
-Restart=on-failure
-RestartSec=2
-
-[Install]
-WantedBy=graphical-session.target
-""")
-    from .debounce import wanted
-    on = wanted(state)
-    sc = ["systemctl", "--user"]
-    subprocess.run(sc + ["daemon-reload"], capture_output=True)
-    if on:
-        subprocess.run(sc + ["enable", "clickwell-debounce.service"], capture_output=True)
-        subprocess.run(sc + ["restart", "clickwell-debounce.service"], capture_output=True)
-    else:
-        subprocess.run(sc + ["disable", "--now", "clickwell-debounce.service"], capture_output=True)
+    """Start, restart or stop the input filter service (debounce, remaps, soft lighting)."""
+    from . import filter as input_filter
+    input_filter.apply_service(state)
 
 
 def no_wheel(widget):
@@ -151,6 +129,7 @@ class Window(Adw.ApplicationWindow):
         self.middle = self.switch(g, "Middle-click emulation", "Press left and right together for a middle click",
                                   "middle_emu", "middle_emu" in has)
         page.add(g)
+        self.remaps = ui_extras.RemapGroup(self, page)      # software remapping, any mouse
 
         self.hardware_groups(page)
 
@@ -305,6 +284,7 @@ class Window(Adw.ApplicationWindow):
             for w in (row, self.light_on, self.light_fx):
                 if w:
                     w.set_sensitive(ok)
+            ui_extras.add_light_extras(self, dev)
             self.light_ready = True
         # ---- performance
         self.perf_group.set_visible(bool({"dpi", "rate"} & caps))
@@ -383,7 +363,8 @@ class Window(Adw.ApplicationWindow):
         import json
         dev = self.hw
         c = self.light_btn.get_rgba()
-        self.light = {"color": "%02x%02x%02x" % tuple(round(x * 255) for x in (c.red, c.green, c.blue)),
+        keep = {k: v for k, v in self.light.items() if k.startswith("soft_")}
+        self.light = {**keep, "color": "%02x%02x%02x" % tuple(round(x * 255) for x in (c.red, c.green, c.blue)),
                       "brightness": int(self.light_bright.get_value()),
                       "effect": "solid" if self.light_on.get_active() else "off"}
         if self.light_fx:
@@ -412,8 +393,21 @@ class Window(Adw.ApplicationWindow):
 
     def save_light(self, dev, args):
         self.light_save_id = None
+        from . import effects
+        if dev.id.startswith("native:") and effects.soft_wanted(self.light):
+            def save():                    # never let a save interleave with the service's live frames
+                subprocess.run(["systemctl", "--user", "stop", "clickwell-debounce.service"], capture_output=True)
+                try:
+                    dev.set_light(*args, save=True)
+                finally:
+                    self.filter_service()
+            self.hw_do(save, "save the colour to the mouse")
+            return False
         self.hw_do(lambda: dev.set_light(*args, save=True), "save the colour to the mouse")
         return False
+
+    def filter_service(self):
+        debounce_service(self.state)
 
     # ---------------------------------------------------------- widgets
     @staticmethod
@@ -504,15 +498,16 @@ class Window(Adw.ApplicationWindow):
         i = row.get_selected()
         self.dev = ALL if i == 0 else self.mice[i - 1]
         self.load()
+        self.remaps.reload()
 
     def on_reset(self, _b):
-        had_deb = (self.state.get(self.dev, {}).get("debounce_ms")
-                   or self.state.get(self.dev, {}).get("click_lock_ms"))
+        had_deb = any(self.state.get(self.dev, {}).get(k) for k in ("debounce_ms", "click_lock_ms", "remap"))
         if self.dev == ALL:
             self.state[ALL] = dict(backends.DEFAULTS)
         else:
             self.state.pop(self.dev, None)
         self.load()
+        self.remaps.reload()
         self.commit(bool(had_deb))
         self.toasts.add_toast(Adw.Toast(title="Reset", timeout=1))
 
@@ -576,9 +571,9 @@ def main(argv=None):
     if "--version" in argv:
         print(VERSION)
         return 0
-    if "--debounce" in argv:
-        from . import debounce
-        return debounce.main()
+    if "--debounce" in argv or "--filter" in argv:
+        from . import filter as input_filter
+        return input_filter.main()
     if set(argv) & {"--daemon", "--toggle", "--status"}:   # background mode / quick profile toggle
         from . import daemon
         return daemon.cli(argv)

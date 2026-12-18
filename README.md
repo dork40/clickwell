@@ -25,7 +25,7 @@ git clone https://github.com/dork40/clickwell && cd clickwell && ./install.sh
 | Scrolling | natural scrolling and scroll speed |
 | Buttons | left-handed, middle click by pressing left + right together |
 | Click debounce | 0–80 ms per mouse, for worn switches that double-click or drop drags |
-| Click test | CPS counter (now + best) and the time between clicks, so you can spot a double-click |
+| Click test | CPS counter (now + best) and the time between clicks |
 | Lighting | colour, brightness and on/off for the HyperX Pulsefire Haste (shown only when one is plugged in) |
 
 Pick **All mice** or one mouse. Changes apply instantly and are kept after a restart.

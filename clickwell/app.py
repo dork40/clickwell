@@ -19,7 +19,6 @@ CSS = """
 .cw-pad:hover { background: alpha(currentColor, .09); }
 .cw-gap { font-size: 1.6em; font-weight: 600; font-feature-settings: "tnum"; }
 .cw-stat { font-feature-settings: "tnum"; font-weight: 600; }
-.cw-warn { color: @warning_color; }
 """
 
 
@@ -359,13 +358,9 @@ class Window(Adw.ApplicationWindow):
         self.last_click = now
         if gap > 2000:
             self.gap.set_label("click again")
-            self.gap.remove_css_class("cw-warn")
             return
         self.gap.set_label(f"{gap:.0f} ms")
-        chatter = gap < 30
-        (self.gap.add_css_class if chatter else self.gap.remove_css_class)("cw-warn")
-        self.gap_hint.set_label("That's faster than a person can click: probably a double-click "
-                                "from a worn switch." if chatter else "Time between your last two clicks")
+        self.gap_hint.set_label("Time between your last two clicks")
 
 
 class App(Adw.Application):

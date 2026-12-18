@@ -90,6 +90,42 @@ HyperX protocol: [docs/hyperx-protocol.md](docs/hyperx-protocol.md). `install.sh
 `python3 -m clickwell.hyperx ff8800 [brightness%]` or `python3 -m clickwell.hyperx off`.
 </details>
 
+## Battery, backup and health check
+
+- **Battery:** wireless mice (and keyboards) report their charge through the kernel
+  (`/sys/class/power_supply/*` with `scope=Device`, e.g. Logitech `hidpp_battery_*`) or UPower.
+  Clickwell shows it in the header and warns once when it drops to 20 %.
+  `clickwell --battery` prints every level as JSON.
+- **Export / import:** menu → *Export settings…* writes everything (pointer settings, debounce,
+  lighting, hardware, profiles) to one `.clickwell.json`; *Import settings…* checks the file, asks,
+  then merges it per mouse. From a terminal: `clickwell --export FILE`, `clickwell --import FILE [--yes]`.
+- **Health check:** menu → *Health check* (also opens by itself on first launch if something is
+  missing) lists the pieces Clickwell uses and offers a *Fix* button. Fixes ask for your password with
+  `pkexec` and the command is shown in the tooltip. Terminal version: `clickwell --health`.
+
+### Waybar module
+
+```jsonc
+// ~/.config/waybar/config
+"custom/mouse-battery": {
+    "exec": "clickwell --battery --waybar",
+    "return-type": "json",
+    "interval": 60,
+    "format": "{}",
+    "tooltip": true
+}
+```
+
+```css
+/* ~/.config/waybar/style.css */
+#custom-mouse-battery.low      { color: #f5a97f; }
+#custom-mouse-battery.critical { color: #ed8796; }
+#custom-mouse-battery.none     { padding: 0; }
+```
+
+Output is `{"text", "tooltip", "class", "percentage"}`; `class` is `normal`, `charging`, `low`,
+`critical` or `none` (no wireless mouse found, empty text).
+
 ## Uninstall
 
 ```sh

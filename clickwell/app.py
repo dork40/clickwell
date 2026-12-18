@@ -98,6 +98,12 @@ class Window(Adw.ApplicationWindow):
         reset.connect("clicked", self.on_reset)
         head.pack_end(reset)
         view.add_top_bar(head)
+        # ---- extras: menu (export/import/health), battery indicator, first-run health check
+        from . import extras
+        extras.install_menu(self, head)
+        self.battery = extras.BatteryIndicator(self)
+        head.pack_start(self.battery)
+        extras.maybe_first_run(self)
 
         page = Adw.PreferencesPage()
         self.toasts.set_child(view)
@@ -489,6 +495,7 @@ class Window(Adw.ApplicationWindow):
         i = row.get_selected()
         self.dev = ALL if i == 0 else self.mice[i - 1]
         self.load()
+        self.battery.show_for(self.dev)
 
     def on_reset(self, _b):
         had_deb = self.state.get(self.dev, {}).get("debounce_ms")
@@ -555,6 +562,31 @@ class App(Adw.Application):
         (self.props.active_window or Window(self)).present()
 
 
+def transfer_cli(flag, argv):
+    from . import transfer
+    i = argv.index(flag)
+    if i + 1 >= len(argv):
+        print(f"usage: clickwell {flag} FILE", file=sys.stderr)
+        return 2
+    path = argv[i + 1]
+    try:
+        if flag == "--export":
+            print("exported:", ", ".join(transfer.export_file(path, VERSION)))
+            return 0
+        files = transfer.load_file(path)
+    except (OSError, ValueError) as e:
+        print(f"clickwell: {getattr(e, 'strerror', None) or e}", file=sys.stderr)
+        return 1
+    print(transfer.summary(files))
+    if "--yes" not in argv and (not sys.stdin.isatty() or input("Import and merge? [y/N] ").lower() != "y"):
+        print("not imported (pass --yes to skip the question)")
+        return 1
+    transfer.import_files(files)
+    err = transfer.apply_now()
+    print(err or "imported")
+    return 1 if err else 0
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if "--version" in argv:
@@ -563,6 +595,15 @@ def main(argv=None):
     if "--debounce" in argv:
         from . import debounce
         return debounce.main()
+    if "--battery" in argv:
+        from . import battery
+        return battery.main(argv)
+    if "--health" in argv:
+        from . import health
+        return health.main(argv)
+    for flag in ("--export", "--import"):
+        if flag in argv:
+            return transfer_cli(flag, argv)
     if "--apply" in argv:                       # re-apply saved settings (X11 login)
         b = backends.detect()
         return 1 if b.apply(backends.load_state(), ALL) else 0

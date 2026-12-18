@@ -46,7 +46,7 @@ RestartSec=2
 [Install]
 WantedBy=graphical-session.target
 """)
-    on = any(int(s.get("debounce_ms", 0) or 0) > 0 for k, s in state.items() if k != ALL)
+    on = any(int(s.get("debounce_ms", 0) or 0) > 0 for s in state.values())
     sc = ["systemctl", "--user"]
     subprocess.run(sc + ["daemon-reload"], capture_output=True)
     if on:
@@ -187,9 +187,9 @@ class Window(Adw.ApplicationWindow):
         self.light_btn.connect("notify::rgba", lambda *_: self.on_light())
         row.add_suffix(self.light_btn)
         g.add(row)
-        self.light_bright = self.slider(g, "Brightness", None, 0, 100, 5, None,
+        self.light_bright = self.slider(g, "Brightness", None, 5, 100, 5, None,
                                         lambda v: f"{v:.0f} %", ok)
-        self.light_bright.set_value(self.light["brightness"])
+        self.light_bright.set_value(max(5, self.light["brightness"]))
         self.light_on = Adw.SwitchRow(title="Light on", active=self.light["effect"] != "off")
         self.light_on.connect("notify::active", lambda *_: self.on_light())
         g.add(self.light_on)
@@ -306,11 +306,6 @@ class Window(Adw.ApplicationWindow):
         self.natural.set_active(s["natural"])
         self.left.set_active(s["left_handed"])
         self.middle.set_active(s["middle_emu"])
-        per = self.dev != ALL
-        self.debounce._row.set_sensitive(per)
-        self.deb_group.set_description(
-            "If one click sometimes counts as two, or drags let go by themselves, raise this until it "
-            "stops. 0 = off." if per else "Pick a mouse above to set its debounce time.")
         self.syncing = False
 
     def set(self, key, value):

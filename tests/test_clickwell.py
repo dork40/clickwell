@@ -153,3 +153,14 @@ def test_save_sequence_matches_ngenuity_capture():
     red = hyperx.save_sequence((255, 0, 0))
     assert [k for k, _ in red] == [k for k, _ in seq]           # only the colour changes
     assert sum(1 for k, p in red if k == "set" and p[:4] == bytes([0x80, 255, 0, 0])) == 60
+
+
+def test_all_mice_debounce_counts():
+    from clickwell import debounce, backends
+    import clickwell.debounce as d
+    orig = backends.load_state
+    backends.load_state = lambda: {backends.ALL: {"debounce_ms": 15}}
+    try:
+        assert d.targets() == {backends.ALL: 15}
+    finally:
+        backends.load_state = orig

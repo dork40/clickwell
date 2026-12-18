@@ -62,7 +62,7 @@ def targets():
     out = {}
     for name, s in state.items():
         ms = int(s.get("debounce_ms", 0) or 0)
-        if name != backends.ALL and ms > 0:
+        if ms > 0:
             out[name] = ms
     return out
 
@@ -90,16 +90,18 @@ def run_once(want):
             d = evdev.InputDevice(path)
         except OSError:
             continue
-        if not d.phys:           # virtual devices (ours included) have no physical path
+        if not d.phys or d.phys in ("clickwell-debounce", "py-evdev-uinput"):   # skip virtual devices, ours included
             continue
         caps = d.capabilities()
         if e.EV_REL not in caps or e.BTN_LEFT not in caps.get(e.EV_KEY, []):
             continue
-        ms = next((v for k, v in want.items() if norm(k).startswith(norm(d.name))
-                   or norm(d.name) == norm(k)), 0)
+        ms = next((v for k, v in want.items() if k != backends.ALL and (norm(k).startswith(norm(d.name))
+                   or norm(d.name) == norm(k))), want.get(backends.ALL, 0))
+        if backends.ALL in want and not d.phys.startswith("usb") and ms == want[backends.ALL]:
+            continue             # "All mice" = external mice; leave the built-in touchpad alone
         if not ms:
             continue
-        ui = evdev.UInput.from_device(d, name=d.name)   # same name, so per-mouse desktop settings still match
+        ui = evdev.UInput.from_device(d, name=d.name, phys="clickwell-debounce")   # same name, so per-mouse desktop settings still match
         d.grab()
         live.append((d, ui, Lockout(ms)))
         print(f"clickwell-debounce: {d.name} -> {ms} ms")

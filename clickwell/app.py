@@ -55,6 +55,23 @@ WantedBy=graphical-session.target
         subprocess.run(sc + ["disable", "--now", "clickwell-debounce.service"], capture_output=True)
 
 
+def no_wheel(widget):
+    """Mouse wheel over a slider scrolls the page instead of changing the value."""
+    ctl = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL)
+    ctl.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+
+    def on_scroll(c, dx, dy):
+        sw = widget.get_ancestor(Gtk.ScrolledWindow)
+        if sw:
+            adj = sw.get_vadjustment()
+            unit = c.get_unit() if hasattr(c, "get_unit") else None
+            step = dy if unit == Gdk.ScrollUnit.SURFACE else dy * 50
+            adj.set_value(adj.get_value() + step)
+        return True             # swallow it so the slider never sees the wheel
+    ctl.connect("scroll", on_scroll)
+    widget.add_controller(ctl)
+
+
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Clickwell", default_width=460, default_height=720)
@@ -268,6 +285,7 @@ class Window(Adw.ApplicationWindow):
             elif not self.syncing:
                 self.set(key, round(v, 3) if key != "debounce_ms" else int(round(v)))
         scale.connect("value-changed", changed)
+        no_wheel(scale)
         row.add_suffix(scale)
         row.add_suffix(val)
         row.set_sensitive(ok)

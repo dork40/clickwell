@@ -62,11 +62,11 @@ def get(backend_name):
         except (ValueError, IndexError):
             pass
     if backend_name == "KDE Plasma":
-        v = _read_ini(backends.CONF / "kdeglobals", "KDE", "DoubleClickInterval")
+        v = _read_ini(backends.host_conf() / "kdeglobals", "KDE", "DoubleClickInterval")
         if v:
             return v
     for f in GTK_FILES:
-        v = _read_ini(backends.CONF / f, "Settings", "gtk-double-click-time")
+        v = _read_ini(backends.host_conf() / f, "Settings", "gtk-double-click-time")
         if v:
             return v
     return DEFAULT_MS
@@ -82,12 +82,12 @@ def set(backend_name, ms):
         if r.returncode:
             err = r.stderr.strip() or "gsettings failed"
         return err
-    err = _write_ini(backends.CONF / "kdeglobals", "KDE", "DoubleClickInterval", ms)
+    err = _write_ini(backends.host_conf() / "kdeglobals", "KDE", "DoubleClickInterval", ms)
     if backend_name == "KDE Plasma":
         if shutil.which("dbus-send"):     # tell running KDE apps the settings changed
             subprocess.run(["dbus-send", "--session", "--type=signal", "/KGlobalSettings",
                             "org.kde.KGlobalSettings.notifyChange", "int32:3", "int32:0"], capture_output=True)
         return err
     for f in GTK_FILES:
-        err = _write_ini(backends.CONF / f, "Settings", "gtk-double-click-time", ms) or err
+        err = _write_ini(backends.host_conf() / f, "Settings", "gtk-double-click-time", ms) or err
     return err

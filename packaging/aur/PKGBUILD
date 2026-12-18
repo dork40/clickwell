@@ -1,21 +1,34 @@
+# Maintainer: dork40 <213346863+dork40@users.noreply.github.com>
 pkgname=clickwell
-pkgver=1.0.0
+pkgver=1.2.0
 pkgrel=1
-pkgdesc="Mouse speed, acceleration, scrolling, buttons and click debounce for Linux desktops"
+pkgdesc="Mouse speed, acceleration, scrolling, buttons, click debounce and per-app profiles for Linux desktops"
 arch=('any')
 url="https://github.com/dork40/clickwell"
 license=('MIT')
-depends=('python' 'python-gobject' 'gtk4' 'libadwaita' 'python-evdev')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+depends=('python' 'python-gobject' 'gtk4' 'libadwaita' 'python-evdev' 'glib2' 'hicolor-icon-theme')
+optdepends=('libratbag: DPI, polling rate, buttons and LEDs on many gaming mice'
+            'openrgb: RGB lighting on many more mice')
+checkdepends=('python-pytest')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
+
+check() {
+    cd "$pkgname-$pkgver"
+    CLICKWELL_NO_SERVICE=1 PYTHONPATH="$PWD" python -m pytest -q -p no:cacheprovider
+}
 
 package() {
     cd "$pkgname-$pkgver"
     local site=$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
     install -d "$pkgdir$site"
     cp -r clickwell "$pkgdir$site/"
+    find "$pkgdir$site" -name __pycache__ -prune -exec rm -rf {} +
+    python -m compileall -q -d "$site" "$pkgdir$site/clickwell"
     install -Dm755 bin/clickwell "$pkgdir/usr/bin/clickwell"
     install -Dm644 data/io.github.dork40.Clickwell.desktop -t "$pkgdir/usr/share/applications/"
+    install -Dm644 data/io.github.dork40.Clickwell.metainfo.xml -t "$pkgdir/usr/share/metainfo/"
     install -Dm644 data/io.github.dork40.Clickwell.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+    install -Dm644 data/70-clickwell-hyperx.rules -t "$pkgdir/usr/lib/udev/rules.d/"
     install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

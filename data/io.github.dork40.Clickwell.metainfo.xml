@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.dork40.Clickwell</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Clickwell</name>
+  <summary>Tune mouse speed, scrolling, buttons and clicks</summary>
+  <developer id="io.github.dork40">
+    <name>dork40</name>
+  </developer>
+  <description>
+    <p>
+      Clickwell is a mouse settings app for Linux desktops. It applies pointer speed,
+      acceleration, scrolling and button settings live on GNOME, KDE Plasma, Hyprland, Sway and X11,
+      and adds features most desktops lack.
+    </p>
+    <ul>
+      <li>Per-app profiles that switch automatically, with a background mode and tray icon</li>
+      <li>Gaming mode, click debounce for worn switches and click-lock</li>
+      <li>Software button remaps, double-click time and scroll speed</li>
+      <li>Polling rate tester and a sensitivity calculator</li>
+      <li>DPI, polling rate and lighting for supported gaming mice through libratbag and OpenRGB, including lighting effects and wallpaper colour matching</li>
+      <li>Battery level, settings export and import, and a health check</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.dork40.Clickwell.desktop</launchable>
+  <url type="homepage">https://github.com/dork40/clickwell</url>
+  <url type="bugtracker">https://github.com/dork40/clickwell/issues</url>
+  <url type="vcs-browser">https://github.com/dork40/clickwell</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/dork40/clickwell/v1.2.0/docs/screenshot.png</image>
+      <caption>Mouse settings</caption>
+    </screenshot>
+  </screenshots>
+  <keywords>
+    <keyword>mouse</keyword>
+    <keyword>pointer</keyword>
+    <keyword>sensitivity</keyword>
+    <keyword>acceleration</keyword>
+    <keyword>debounce</keyword>
+    <keyword>DPI</keyword>
+  </keywords>
+  <categories>
+    <category>Settings</category>
+    <category>HardwareSettings</category>
+  </categories>
+  <recommends>
+    <control>pointing</control>
+  </recommends>
+  <supports>
+    <control>keyboard</control>
+  </supports>
+  <branding>
+    <color type="primary" scheme_preference="light">#a8c5f0</color>
+    <color type="primary" scheme_preference="dark">#1f3b63</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.2.0" date="2026-12-17">
+      <description>
+        <ul>
+          <li>Per-app profiles, background mode with tray icon and gaming mode</li>
+          <li>Polling rate tester, sensitivity calculator and double-click time</li>
+          <li>Click-lock and software button remaps</li>
+          <li>Lighting effects with wallpaper colour matching</li>
+          <li>Battery level, settings export/import and a health check</li>
+          <li>Works as a Flatpak, running desktop tools on the host</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.1.0" date="2026-12-17"/>
+    <release version="1.0.0" date="2026-12-17"/>
+  </releases>
+</component>

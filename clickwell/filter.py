@@ -13,7 +13,9 @@ import sys
 import threading
 import time
 
-from . import backends, remap
+from pathlib import Path
+
+from . import backends, hostcmd, remap
 from .debounce import BUTTONS, ClickLock, Lockout, norm
 
 PHYS = "clickwell-debounce"          # kept: other code and running installs know this name
@@ -59,7 +61,7 @@ def apply_service(state, light=None):
     """Write the unit and start / restart / stop it as needed."""
     if os.environ.get("CLICKWELL_NO_SERVICE"):        # test runs must never touch the real service
         return
-    unit = backends.CONF / "systemd" / "user" / UNIT
+    unit = Path(hostcmd.host_unit_dir(backends.CONF)) / UNIT
     pkg_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     backends.write_atomic(unit, f"""[Unit]
 Description=Clickwell input filter (debounce, button remaps, lighting effects)
@@ -67,7 +69,7 @@ PartOf=graphical-session.target
 
 [Service]
 Environment=PYTHONPATH={pkg_parent}
-ExecStart=/usr/bin/python3 -u -m clickwell --filter
+ExecStart={hostcmd.self_command("--filter")}
 Restart=on-failure
 RestartSec=2
 

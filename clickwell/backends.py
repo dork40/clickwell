@@ -23,6 +23,10 @@ ALL = "*"   # "every mouse" pseudo-device
 HOME = Path.home()
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
 STATE = CONF / "clickwell" / "settings.json"
+# Desktop config files (hypr, sway, autostart, kdeglobals, gtk) live in the host's ~/.config, which
+# differs from XDG_CONFIG_HOME inside a Flatpak sandbox.
+def host_conf():
+    return HOME / ".config" if os.path.exists("/.flatpak-info") else CONF
 
 
 def run(*cmd, check=False):
@@ -130,7 +134,7 @@ class Hyprland(Backend):
     name = "Hyprland"
 
     def __init__(self):
-        self.lua = (CONF / "hypr" / "hyprland.lua").exists()
+        self.lua = (host_conf() / "hypr" / "hyprland.lua").exists()
 
     def mice(self):
         out = run("hyprctl", "devices", "-j")
@@ -180,15 +184,15 @@ class Hyprland(Backend):
         mice = self.mice()
         if self.lua:
             text = self.lua_text(state, mice)
-            write_atomic(CONF / "hypr" / "clickwell.lua", text)
-            hook_line(CONF / "hypr" / "hyprland.lua",
+            write_atomic(host_conf() / "hypr" / "clickwell.lua", text)
+            hook_line(host_conf() / "hypr" / "hyprland.lua",
                       'pcall(dofile, os.getenv("HOME") .. "/.config/hypr/clickwell.lua") -- clickwell')
             for stmt in text.splitlines()[1:]:
                 if (run("hyprctl", "eval", stmt) or "").strip() not in ("ok", ""):
                     return "Hyprland refused a setting"
         else:
-            write_atomic(CONF / "hypr" / "clickwell.conf", self.conf_text(state, mice))
-            hook_line(CONF / "hypr" / "hyprland.conf", "source = ~/.config/hypr/clickwell.conf # clickwell")
+            write_atomic(host_conf() / "hypr" / "clickwell.conf", self.conf_text(state, mice))
+            hook_line(host_conf() / "hypr" / "hyprland.conf", "source = ~/.config/hypr/clickwell.conf # clickwell")
             run("hyprctl", "reload")
         return None
 
@@ -223,8 +227,8 @@ class Sway(Backend):
 
     def apply(self, state, dev):
         lines = self.lines(state, self.mice())
-        write_atomic(CONF / "sway" / "clickwell", "# written by Clickwell\n" + "\n".join(lines) + "\n")
-        hook_line(CONF / "sway" / "config", "include ~/.config/sway/clickwell # clickwell")
+        write_atomic(host_conf() / "sway" / "clickwell", "# written by Clickwell\n" + "\n".join(lines) + "\n")
+        hook_line(host_conf() / "sway" / "config", "include ~/.config/sway/clickwell # clickwell")
         for l in lines:
             run("swaymsg", l)
         return None
@@ -356,7 +360,7 @@ class X11(Backend):
 
 
 def write_autostart():
-    write_atomic(CONF / "autostart" / "clickwell-apply.desktop",
+    write_atomic(host_conf() / "autostart" / "clickwell-apply.desktop",
                  "[Desktop Entry]\nType=Application\nName=Clickwell (apply mouse settings)\n"
                  "Exec=clickwell --apply\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n")
 

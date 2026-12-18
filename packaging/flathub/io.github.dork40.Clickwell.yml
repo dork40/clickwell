@@ -1,0 +1,65 @@
+app-id: io.github.dork40.Clickwell
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: clickwell
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # evdev (/dev/input), uinput (click debounce, remaps) and usbfs (HyperX lighting)
+  - --device=all
+  # OpenRGB SDK server on localhost
+  - --share=network
+  # libratbag: DPI, polling rate, buttons and LEDs on many gaming mice
+  - --system-talk-name=org.freedesktop.ratbag1
+  - --talk-name=org.freedesktop.ratbag1
+  # Battery level of wireless mice
+  - --system-talk-name=org.freedesktop.UPower
+  - --talk-name=org.freedesktop.UPower
+  # Desktop mouse settings are applied with host tools (hyprctl, swaymsg, gsettings, kwriteconfig,
+  # qdbus, xinput) and the optional background services are systemd --user units on the host.
+  - --talk-name=org.freedesktop.Flatpak
+  # The background units must be written where the host's systemd --user reads them
+  - --filesystem=xdg-config/systemd/user:create
+  # Settings must survive a reboot: Clickwell adds one include line to the compositor config and
+  # writes its own snippet next to it (Hyprland, Sway), or the toolkit double-click setting
+  - --filesystem=xdg-config/hypr:create
+  - --filesystem=xdg-config/sway:create
+  - --filesystem=xdg-config/autostart:create
+  - --filesystem=xdg-config/kdeglobals
+  - --filesystem=xdg-config/gtk-3.0:create
+  - --filesystem=xdg-config/gtk-4.0:create
+  # Hyprland window-event socket (per-app profiles)
+  - --filesystem=xdg-run/hypr:ro
+  # Tray icon (StatusNotifierItem)
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --env=PYTHONPATH=/app/share/clickwell
+modules:
+  - name: python3-evdev
+    buildsystem: simple
+    build-commands:
+      - pip3 install --verbose --exists-action=i --no-index --find-links="file://${PWD}"
+        --prefix=${FLATPAK_DEST} "evdev" --no-build-isolation
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/2e/07/eb30593524303d1367f0dc00c1c66582c994dba412a47751e34bad9fa29b/evdev-2.0.0.tar.gz
+        sha256: 442fb3f4c8dfc9e61e901133c356220c02d663eca8f34722e0cecdd637eba504
+
+  - name: clickwell
+    buildsystem: simple
+    build-commands:
+      - install -d ${FLATPAK_DEST}/share/clickwell
+      - cp -r clickwell ${FLATPAK_DEST}/share/clickwell/
+      - install -Dm755 bin/clickwell ${FLATPAK_DEST}/share/clickwell/clickwell-bin
+      - install -d ${FLATPAK_DEST}/bin
+      - ln -s ../share/clickwell/clickwell-bin ${FLATPAK_DEST}/bin/clickwell
+      - install -Dm644 data/${FLATPAK_ID}.desktop -t ${FLATPAK_DEST}/share/applications/
+      - install -Dm644 data/${FLATPAK_ID}.metainfo.xml -t ${FLATPAK_DEST}/share/metainfo/
+      - install -Dm644 data/${FLATPAK_ID}.svg -t ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/
+      - install -Dm644 LICENSE -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/
+    sources:
+      - type: git
+        url: https://github.com/dork40/clickwell.git
+        tag: v1.2.0
+        commit: COMMIT_PLACEHOLDER

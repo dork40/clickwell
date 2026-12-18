@@ -7,7 +7,9 @@ import os
 import subprocess
 import sys
 
-from . import backends, profiles, windows
+from pathlib import Path
+
+from . import backends, hostcmd, profiles, windows
 
 UNIT = "clickwell.service"
 
@@ -20,7 +22,7 @@ After=graphical-session.target
 
 [Service]
 Environment=PYTHONPATH={pkg_parent}
-ExecStart=/usr/bin/python3 -u -m clickwell --daemon
+ExecStart={hostcmd.self_command("--daemon")}
 Restart=on-failure
 RestartSec=3
 
@@ -43,7 +45,7 @@ def service_active():
 
 def set_service(on):
     """Install/enable+start or disable+stop the background service."""
-    unit = backends.CONF / "systemd" / "user" / UNIT
+    unit = Path(hostcmd.host_unit_dir(backends.CONF)) / UNIT
     pkg_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     backends.write_atomic(unit, unit_text(pkg_parent))
     _sc("daemon-reload")

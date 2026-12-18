@@ -4,7 +4,8 @@
 
 # Clickwell
 
-Mouse settings for Linux: speed, acceleration, scrolling, buttons, and click debounce.
+Mouse settings for Linux: speed, acceleration, scrolling, buttons, click debounce, and hardware settings
+(RGB, DPI, polling rate, button mapping) on mice supported by libratbag or OpenRGB.
 
 ![license](https://img.shields.io/badge/license-MIT-blue) ![gtk](https://img.shields.io/badge/GTK-4-informational)
 
@@ -26,7 +27,9 @@ git clone https://github.com/dork40/clickwell && cd clickwell && ./install.sh
 | Buttons | left-handed, middle click by pressing left + right together |
 | Click debounce | 0–80 ms per mouse, for worn switches that double-click or drop drags |
 | Click test | CPS counter (now + best) and the time between clicks |
-| Lighting | colour, brightness and on/off for the HyperX Pulsefire Haste (shown only when one is plugged in) |
+| Lighting | colour, brightness, on/off and effect, for mice with a hardware provider (below) |
+| Performance | DPI and polling rate, where libratbag supports the mouse |
+| Button mapping | stored in the mouse, where libratbag supports it |
 
 Pick **All mice** or one mouse. Changes apply instantly and are kept after a restart.
 
@@ -59,24 +62,32 @@ Needs read access to `/dev/input/event*` (the `input` group) and `/dev/uinput`, 
 desktops already give the logged-in user.
 </details>
 
-<details>
-<summary>Mouse lighting</summary>
+<details open>
+<summary>Supported mice (hardware settings)</summary>
 
-Supported: HyperX Pulsefire Haste (wired, USB `03f0:0f8f`). The protocol was worked out from
-USB captures of HyperX NGENUITY, see [docs/hyperx-protocol.md](docs/hyperx-protocol.md).
-`install.sh` adds a udev rule (`/etc/udev/rules.d/70-clickwell-hyperx.rules`, `TAG+="uaccess"`)
-so you can change the colour without root; replug the mouse once afterwards. The colour is
-saved into the mouse itself, so it stays after Clickwell closes, after a reboot and on other PCs.
-From a terminal:
+Desktop settings (speed, scrolling, buttons, debounce) work with **every** mouse. Settings that live
+inside the mouse need a driver that speaks its protocol. Clickwell asks, in this order, and shows only
+what the chosen one supports:
+
+| Provider | Mice | What |
+|---|---|---|
+| Built-in | HyperX Pulsefire Haste (wired, `03f0:0f8f`) | colour, brightness, on/off, saved in the mouse |
+| [libratbag](https://github.com/libratbag/libratbag) (`ratbagd`, D-Bus) | Logitech G/MX (HID++), SteelSeries, Roccat, some Razer, Glorious/Sinowealth, ... — [device list](https://github.com/libratbag/libratbag/tree/master/data/devices) | DPI, polling rate, button mapping, LEDs, written to the mouse |
+| [OpenRGB](https://openrgb.org) (SDK server, port 6742) | hundreds of RGB mice — [device list](https://openrgb.org/devices.html) | colour, brightness, effects |
+
+`install.sh` installs libratbag. OpenRGB is optional (`openrgb` package; it ships its own udev rules,
+`60-openrgb.rules`, needed for access without root). If no OpenRGB server is running, Clickwell starts
+a headless one (`openrgb --server --noautoconnect`) and stops it when Clickwell closes. If no
+provider knows your mouse, Clickwell says so; there's no hardware control for it on Linux yet.
+
+**Honestly tested:** the HyperX on real hardware; listing controllers from a real OpenRGB 1.1 server;
+ratbagd starting and listing devices (none supported on the test PC). The libratbag and OpenRGB
+write paths are covered by unit tests against fakes and by emulated devices (see [docs/devices.md](docs/devices.md)),
+not by real Logitech/Razer/SteelSeries mice. Reports welcome.
+
+HyperX protocol: [docs/hyperx-protocol.md](docs/hyperx-protocol.md). `install.sh` adds a udev rule
+(`70-clickwell-hyperx.rules`, `TAG+="uaccess"`); replug once afterwards. From a terminal:
 `python3 -m clickwell.hyperx ff8800 [brightness%]` or `python3 -m clickwell.hyperx off`.
-</details>
-
-<details>
-<summary>Not included</summary>
-
-DPI, polling rate and lighting for other mice live inside the mouse and every brand speaks its
-own protocol, so Clickwell doesn't touch them. Use the maker's tool, or OpenRGB / libratbag where
-they support your mouse.
 </details>
 
 ## Uninstall

@@ -2,13 +2,14 @@
 import os
 import subprocess
 import sys
+import threading
 
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
-from . import backends, hyperx, VERSION  # noqa: E402
+from . import backends, devices, hyperx, VERSION  # noqa: E402
 from .backends import ALL  # noqa: E402
 
 APP_ID = "io.github.dork40.Clickwell"
@@ -143,7 +144,7 @@ class Window(Adw.ApplicationWindow):
                                   "middle_emu", "middle_emu" in has)
         page.add(g)
 
-        self.lighting_group(page)
+        self.hardware_groups(page)
 
         g = Adw.PreferencesGroup(title="Click debounce",
                                  description="If one click sometimes counts as two, or drags let go by "
@@ -178,41 +179,181 @@ class Window(Adw.ApplicationWindow):
         page.add(self._wrap(foot))
         self.load()
 
-    # ---------------------------------------------------------- lighting
-    LIGHT_FILE = backends.CONF / "clickwell" / "lighting.json"
+    # ---------------------------------------------------------- hardware (lighting, DPI, buttons)
+    LIGHT_FILE = backends.CONF / "clickwell" / "lighting.json"      # native HyperX (kept for compatibility)
+    HW_FILE = backends.CONF / "clickwell" / "hardware.json"         # every other device, keyed by id
 
-    def lighting_group(self, page):
-        """Colour controls for supported RGB mice (HyperX Pulsefire Haste). Hidden otherwise."""
-        if not hyperx.find_device():
-            return
+    def hardware_groups(self, page):
+        """Groups are created now (so they keep their place) and filled once detection finishes."""
+        self.hw_lock = threading.Lock()
+        self.hw_devs, self.hw_rows, self.hw = [], [], None
+        self.hw_group = Adw.PreferencesGroup(title="Mouse hardware",
+                                             description="Looking for mice with built-in settings…")
+        self.light_group = Adw.PreferencesGroup(title="Lighting")
+        self.perf_group = Adw.PreferencesGroup(title="Performance")
+        self.remap_group = Adw.PreferencesGroup(title="Button mapping",
+                                                description="Stored in the mouse itself.")
+        for g in (self.hw_group, self.light_group, self.perf_group, self.remap_group):
+            page.add(g)
+        for g in (self.light_group, self.perf_group, self.remap_group):
+            g.set_visible(False)
+
+        def work():
+            try:
+                devs, hints = devices.detect()
+            except Exception as e:  # noqa: BLE001  detection must never take the window down
+                devs, hints = [], [f"Hardware detection failed: {e}"]
+            GLib.idle_add(self.hardware_ready, devs, hints)
+        threading.Thread(target=work, daemon=True).start()
+
+    def hw_do(self, fn, what):
+        """Run a device call off the UI thread, one at a time; toast on failure."""
+        def work():
+            with self.hw_lock:
+                try:
+                    fn()
+                except Exception as e:  # noqa: BLE001
+                    msg = getattr(e, "strerror", None) or str(e)
+                    GLib.idle_add(lambda: self.toasts.add_toast(Adw.Toast(title=f"Couldn't {what}: {msg}")) and False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def hardware_ready(self, devs, hints):
+        self.hw_devs = devs
+        g = self.hw_group
+        if not devs:
+            g.set_description("No mouse here has hardware settings Clickwell can change on Linux "
+                              "(not supported by Clickwell, libratbag or OpenRGB). "
+                              "Everything above still works for every mouse."
+                              + ("\n" + "\n".join(hints) if hints else ""))
+            return False
+        g.set_description("Settings stored in the mouse itself." + ("\n" + "\n".join(hints) if hints else ""))
+        self.hw_pick = Adw.ComboRow(title="Device", model=Gtk.StringList.new([d.name for d in devs]))
+        self.hw_pick.set_sensitive(len(devs) > 1)
+        self.hw_pick.connect("notify::selected", lambda r, _p: self.show_device(devs[r.get_selected()]))
+        g.add(self.hw_pick)
+        self.show_device(devs[0])
+        return False
+
+    def _clear_hw(self):
+        for group, row in self.hw_rows:
+            group.remove(row)
+        self.hw_rows = []
+
+    def _add(self, group, row):
+        group.add(row)
+        self.hw_rows.append((group, row))
+        return row
+
+    def show_device(self, dev):
         import json
-        try:
-            self.light = json.loads(self.LIGHT_FILE.read_text())
-        except (OSError, ValueError):
-            self.light = {"color": "ffffff", "brightness": 100, "effect": "solid"}
-        ok = hyperx.available()
-        g = Adw.PreferencesGroup(title="Lighting",
-                                 description="HyperX Pulsefire Haste" if ok else
-                                 "No permission to change the colour. Run ./install.sh again, "
-                                 "then unplug and replug the mouse.")
-        row = Adw.ActionRow(title="Colour")
-        rgba = Gdk.RGBA()
-        rgba.parse("#" + self.light["color"])
-        self.light_btn = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False), rgba=rgba,
-                                               valign=Gtk.Align.CENTER)
-        self.light_btn.connect("notify::rgba", lambda *_: self.on_light())
-        row.add_suffix(self.light_btn)
-        g.add(row)
-        self.light_bright = self.slider(g, "Brightness", None, 5, 100, 5, None,
-                                        lambda v: f"{v:.0f} %", ok)
-        self.light_bright.set_value(max(5, self.light["brightness"]))
-        self.light_on = Adw.SwitchRow(title="Light on", active=self.light["effect"] != "off")
-        self.light_on.connect("notify::active", lambda *_: self.on_light())
-        g.add(self.light_on)
-        for w in (row, self.light_on):
-            w.set_sensitive(ok)
-        page.add(g)
-        self.light_ready = True
+        self.light_ready = False
+        self._clear_hw()
+        self.hw = dev
+        self.hw_pick.set_subtitle(f"via {dev.provider}")
+        caps = dev.caps
+        # ---- lighting
+        self.light_group.set_visible("lighting" in caps)
+        if "lighting" in caps:
+            try:
+                if dev.id.startswith("native:"):
+                    self.light = json.loads(self.LIGHT_FILE.read_text())
+                else:
+                    self.light = json.loads(self.HW_FILE.read_text()).get(dev.id, {})
+            except (OSError, ValueError):
+                self.light = {}
+            self.light = {"color": "ffffff", "brightness": 100, "effect": "solid", **self.light}
+            ok = getattr(dev, "writable", True)
+            self.light_group.set_description(None if ok else "No permission to change the colour. Run "
+                                             "./install.sh again, then unplug and replug the mouse.")
+            row = Adw.ActionRow(title="Colour")
+            rgba = Gdk.RGBA()
+            rgba.parse("#" + self.light["color"])
+            self.light_btn = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False), rgba=rgba,
+                                                   valign=Gtk.Align.CENTER)
+            self.light_btn.connect("notify::rgba", lambda *_: self.on_light())
+            row.add_suffix(self.light_btn)
+            self._add(self.light_group, row)
+            self.light_bright = self.slider(self.light_group, "Brightness", None, 5, 100, 5, None,
+                                            lambda v: f"{v:.0f} %", ok)
+            self.hw_rows.append((self.light_group, self.light_bright._row))
+            self.light_bright.set_value(max(5, int(self.light["brightness"])))
+            self.light_bright._val.set_label(f"{self.light_bright.get_value():.0f} %")
+            self.light_fx = None
+            if "effects" in caps:
+                fx = list(dev.effects)
+                self.light_fx = Adw.ComboRow(title="Effect", model=Gtk.StringList.new(fx))
+                cur = self.light.get("mode") or dev.default_effect()
+                self.light_fx.set_selected(fx.index(cur) if cur in fx else 0)
+                self.light_fx.connect("notify::selected", lambda *_: self.on_light())
+                self._add(self.light_group, self.light_fx)
+            self.light_on = Adw.SwitchRow(title="Light on", active=self.light["effect"] != "off")
+            self.light_on.connect("notify::active", lambda *_: self.on_light())
+            self._add(self.light_group, self.light_on)
+            for w in (row, self.light_on, self.light_fx):
+                if w:
+                    w.set_sensitive(ok)
+            self.light_ready = True
+        # ---- performance
+        self.perf_group.set_visible(bool({"dpi", "rate"} & caps))
+        if "dpi" in caps:
+            choices = sorted(set(dev.dpi_choices()))
+            cur = dev.get_dpi() or choices[0]
+            presets = [d for d in (400, 800, 1200, 1600, 2400, 3200, 6400) if choices[0] <= d <= choices[-1]]
+            row = Adw.ActionRow(title="DPI", subtitle="Sensor sensitivity")
+            scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, len(choices) - 1, 1)
+            scale.set_hexpand(True)
+            scale.set_size_request(170, -1)
+            scale.set_draw_value(False)
+            for d in presets:
+                scale.add_mark(min(range(len(choices)), key=lambda i: abs(choices[i] - d)), Gtk.PositionType.BOTTOM, None)
+            val = Gtk.Label(css_classes=["cw-value"], xalign=1)
+            scale.set_value(min(range(len(choices)), key=lambda i: abs(choices[i] - cur)))
+            val.set_label(str(choices[int(scale.get_value())]))
+            pend = {}
+
+            def dpi_changed(s):
+                d = choices[int(round(s.get_value()))]
+                val.set_label(str(d))
+                if pend.get("id"):
+                    GLib.source_remove(pend["id"])
+
+                def fire():
+                    pend["id"] = None
+                    self.hw_do(lambda: dev.set_dpi(d), "set the DPI")
+                    return False
+                pend["id"] = GLib.timeout_add(400, fire)
+            scale.connect("value-changed", dpi_changed)
+            no_wheel(scale)
+            row.add_suffix(scale)
+            row.add_suffix(val)
+            self._add(self.perf_group, row)
+        if "rate" in caps:
+            rates = sorted(dev.rate_choices())
+            row = Adw.ComboRow(title="Polling rate", subtitle="How often the mouse reports to the PC",
+                               model=Gtk.StringList.new([f"{r} Hz" for r in rates]))
+            cur = dev.get_rate()
+            if cur in rates:
+                row.set_selected(rates.index(cur))
+            row.connect("notify::selected",
+                        lambda r, _p: self.hw_do(lambda: dev.set_rate(rates[r.get_selected()]), "set the polling rate"))
+            self._add(self.perf_group, row)
+        # ---- buttons
+        self.remap_group.set_visible("buttons" in caps)
+        if "buttons" in caps:
+            from .devices.ratbag import action_label
+            acts = dev.button_actions()
+            keys = [k for k, _ in acts]
+            for idx, cur in dev.buttons():
+                labels = [label for _, label in acts]
+                ks = list(keys)
+                if cur not in ks:                      # key/macro bindings made elsewhere: show, keep
+                    ks.insert(0, cur)
+                    labels.insert(0, action_label(cur))
+                row = Adw.ComboRow(title=f"Button {idx + 1}", model=Gtk.StringList.new(labels))
+                row.set_selected(ks.index(cur))
+                row.connect("notify::selected", lambda r, _p, i=idx, ks=ks:
+                            self.hw_do(lambda: dev.set_button(i, ks[r.get_selected()]), "remap the button"))
+                self._add(self.remap_group, row)
 
     def on_light(self):
         """Coalesce rapid changes (slider drags) into one write every 80 ms at most."""
@@ -220,42 +361,45 @@ class Window(Adw.ApplicationWindow):
             self.light_pending = True
             GLib.timeout_add(80, self.apply_light)
 
+    def _light_args(self):
+        return (hyperx.parse_hex(self.light["color"]), self.light["brightness"],
+                self.light.get("mode"), self.light["effect"] != "off")
+
     def apply_light(self):
         self.light_pending = False
         import json
+        dev = self.hw
         c = self.light_btn.get_rgba()
         self.light = {"color": "%02x%02x%02x" % tuple(round(x * 255) for x in (c.red, c.green, c.blue)),
                       "brightness": int(self.light_bright.get_value()),
                       "effect": "solid" if self.light_on.get_active() else "off"}
+        if self.light_fx:
+            self.light["mode"] = self.hw.effects[self.light_fx.get_selected()]
         try:
-            hyperx.Mouse().set(hyperx.parse_hex(self.light["color"]), self.light["brightness"],
-                               self.light["effect"])
-            backends.write_atomic(self.LIGHT_FILE, json.dumps(self.light))
+            if dev.id.startswith("native:"):
+                backends.write_atomic(self.LIGHT_FILE, json.dumps(self.light))
+            else:
+                try:
+                    allhw = json.loads(self.HW_FILE.read_text())
+                except (OSError, ValueError):
+                    allhw = {}
+                allhw[dev.id] = self.light
+                backends.write_atomic(self.HW_FILE, json.dumps(allhw))
         except OSError as e:
-            self.toasts.add_toast(Adw.Toast(title=f"Couldn't set the colour: {e.strerror or e}"))
-            return False
-        # The live colour only lasts while something keeps re-sending it, so once you stop
-        # changing things for a moment, store it in the mouse itself (takes ~1.5 s, off the UI thread).
+            self.toasts.add_toast(Adw.Toast(title=f"Couldn't save the colour: {e.strerror or e}"))
+        args = self._light_args()
+        if dev.provider != "libratbag":            # ratbag only applies on commit (below)
+            self.hw_do(lambda: dev.set_light(*args), "set the colour")
+        # Once you stop changing things for a moment, store it in the mouse itself.
         if getattr(self, "light_save_id", None):
             GLib.source_remove(self.light_save_id)
-        self.light_save_id = GLib.timeout_add(700, self.save_light)
+        # bound to this device and colour, so switching device in the next 700 ms can't misdirect it
+        self.light_save_id = GLib.timeout_add(700, self.save_light, dev, args)
         return False
 
-    def save_light(self):
-        import threading
+    def save_light(self, dev, args):
         self.light_save_id = None
-        want = dict(self.light)
-
-        def work():
-            err = None
-            try:
-                hyperx.Mouse().save(hyperx.parse_hex(want["color"]), want["brightness"], want["effect"])
-            except OSError as e:
-                err = e.strerror or str(e)
-            if err:
-                GLib.idle_add(lambda: self.toasts.add_toast(
-                    Adw.Toast(title=f"Couldn't save the colour to the mouse: {err}")) and False)
-        threading.Thread(target=work, daemon=True).start()
+        self.hw_do(lambda: dev.set_light(*args, save=True), "save the colour to the mouse")
         return False
 
     # ---------------------------------------------------------- widgets
@@ -397,6 +541,15 @@ class App(Adw.Application):
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.PREFER_DARK)
+        import atexit
+        import signal
+        atexit.register(devices.shutdown)
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):   # quit cleanly so OpenRGB gets stopped
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda: self.quit() or False)
+
+    def do_shutdown(self):
+        devices.shutdown()          # stop the OpenRGB server if Clickwell started it
+        Adw.Application.do_shutdown(self)
 
     def do_activate(self):
         (self.props.active_window or Window(self)).present()

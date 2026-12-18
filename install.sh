@@ -26,6 +26,20 @@ if ! need "import gi; gi.require_version('Adw','1')" || ! need "import evdev"; t
     fi
 fi
 
+# libratbag (ratbagd): DPI, polling rate, buttons and LEDs on Logitech, SteelSeries, Roccat, Glorious...
+if ! command -v ratbagd >/dev/null && [ ! -x /usr/bin/ratbagd ] && [ ! -x /usr/lib/ratbagd ]; then
+    echo "Installing libratbag (hardware settings for many gaming mice)..."
+    if   command -v pacman  >/dev/null; then sudo pacman -S --needed --noconfirm libratbag || true
+    elif command -v dnf     >/dev/null; then sudo dnf install -y libratbag-ratbagd || true
+    elif command -v apt-get >/dev/null; then sudo apt-get install -y ratbagd || true
+    elif command -v zypper  >/dev/null; then sudo zypper install -y libratbag-tools || true
+    fi
+fi
+# ratbagd is D-Bus activated; enabling just makes the first start faster
+systemctl list-unit-files ratbagd.service >/dev/null 2>&1 && sudo systemctl enable --now ratbagd.service 2>/dev/null || true
+# OpenRGB (optional): lighting for hundreds more mice. It ships its own udev rules (60-openrgb.rules).
+command -v openrgb >/dev/null || echo "Tip: install OpenRGB (package 'openrgb') to control RGB on many more mice."
+
 mkdir -p "$dest" "$bin" "$share/applications" "$share/icons/hicolor/scalable/apps"
 rm -rf "$dest/clickwell"
 cp -r "$here/clickwell" "$dest/"

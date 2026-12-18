@@ -554,6 +554,9 @@ class App(Adw.Application):
             print("clickwell: run this inside your desktop session")
             self.quit()
             return
+        # bundled fallback icons: some themes (e.g. Papirus) lack these symbolic names
+        Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons"))
         prov = Gtk.CssProvider()
         prov.load_from_string(CSS)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov,

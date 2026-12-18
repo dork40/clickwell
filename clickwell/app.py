@@ -9,7 +9,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
-from . import backends, devices, hyperx, VERSION  # noqa: E402
+from . import backends, devices, hyperx, extra, VERSION  # noqa: E402
 from .backends import ALL  # noqa: E402
 
 APP_ID = "io.github.dork40.Clickwell"
@@ -46,7 +46,8 @@ RestartSec=2
 [Install]
 WantedBy=graphical-session.target
 """)
-    on = any(int(s.get("debounce_ms", 0) or 0) > 0 for s in state.values())
+    from .debounce import wanted
+    on = wanted(state)
     sc = ["systemctl", "--user"]
     subprocess.run(sc + ["daemon-reload"], capture_output=True)
     if on:
@@ -101,7 +102,14 @@ class Window(Adw.ApplicationWindow):
 
         page = Adw.PreferencesPage()
         self.toasts.set_child(view)
-        view.set_content(page)
+        self.stack = Adw.ViewStack()                     # Settings / Test / Calculator tabs
+        self.stack.add_titled_with_icon(page, "settings", "Settings", "preferences-system-symbolic")
+        extra.add_tabs(self, self.stack)
+        sw = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
+        head.set_title_widget(sw)
+        bar = Adw.ViewSwitcherBar(stack=self.stack)
+        view.add_bottom_bar(bar)
+        view.set_content(self.stack)
         self.set_content(self.toasts)
 
         if self.backend.name == "none":
@@ -171,6 +179,7 @@ class Window(Adw.ApplicationWindow):
         click.connect("pressed", self.on_test_click)
         pad.add_controller(click)
         page.add(g)
+        extra.click_groups(self, page)               # double-click speed + click-lock
         g = Adw.PreferencesGroup(title="Click test")
         g.add(pad)
         page.add(g)
@@ -455,6 +464,7 @@ class Window(Adw.ApplicationWindow):
         s = backends.merged(self.state, self.dev)
         s.setdefault("debounce_ms", 0)
         s["debounce_ms"] = self.state.get(self.dev, {}).get("debounce_ms", 0)
+        s["click_lock_ms"] = self.state.get(self.dev, {}).get("click_lock_ms", 0)
         return s
 
     def load(self):
@@ -467,13 +477,14 @@ class Window(Adw.ApplicationWindow):
         self.natural.set_active(s["natural"])
         self.left.set_active(s["left_handed"])
         self.middle.set_active(s["middle_emu"])
+        extra.load_clicklock(self, s)
         self.syncing = False
 
     def set(self, key, value):
         self.state.setdefault(self.dev, {})[key] = value
         if self.pending:
             GLib.source_remove(self.pending)
-        self.pending = GLib.timeout_add(220, self.commit, key == "debounce_ms")
+        self.pending = GLib.timeout_add(220, self.commit, key in ("debounce_ms", "click_lock_ms"))
 
     def commit(self, debounce):
         self.pending = None
@@ -491,7 +502,8 @@ class Window(Adw.ApplicationWindow):
         self.load()
 
     def on_reset(self, _b):
-        had_deb = self.state.get(self.dev, {}).get("debounce_ms")
+        had_deb = (self.state.get(self.dev, {}).get("debounce_ms")
+                   or self.state.get(self.dev, {}).get("click_lock_ms"))
         if self.dev == ALL:
             self.state[ALL] = dict(backends.DEFAULTS)
         else:

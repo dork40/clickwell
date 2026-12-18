@@ -161,6 +161,6 @@ def test_all_mice_debounce_counts():
     orig = backends.load_state
     backends.load_state = lambda: {backends.ALL: {"debounce_ms": 15}}
     try:
-        assert d.targets() == {backends.ALL: 15}
+        assert d.targets() == {backends.ALL: (15, 0)}
     finally:
         backends.load_state = orig

@@ -1,8 +1,9 @@
-//! The only unsafe code in Clickwell: one USB control-transfer ioctl and `alarm(2)`.
+//! The only unsafe code in Clickwell: a USB control transfer, making a virtual mouse, `alarm(2)`.
 #![allow(unsafe_code)]
 
+use std::ffi::CStr;
 use std::fs::File;
-use std::io;
+use std::io::{self, Write};
 use std::os::fd::AsRawFd;
 
 /// `struct usbdevfs_ctrltransfer` from linux/usbdevice_fs.h.
@@ -47,4 +48,82 @@ pub fn usb_control(dev: &File, setup: Setup, buf: &mut [u8]) -> io::Result<usize
 pub fn alarm(seconds: u32) {
     // SAFETY: alarm() takes no pointers and cannot fail.
     unsafe { libc::alarm(seconds) };
+}
+
+/// What a virtual mouse looks like: bustype, vendor, product and version, then its abilities.
+pub struct Looks<'a> {
+    pub name: &'a [u8],
+    pub phys: &'a CStr,
+    pub id: [u16; 4],
+    pub keys: Vec<u16>,
+    pub relative: Vec<u16>,
+    pub misc: Vec<u16>,
+    pub properties: Vec<u16>,
+    /// (axis, [value, min, max, fuzz, flat, resolution])
+    pub absolute: Vec<(u16, [i32; 6])>,
+}
+
+/// A virtual input device. The kernel removes it, releasing its buttons, when this is dropped
+/// or the process ends. (The evdev crate can make these too, but its `with_phys` always fails:
+/// it encodes the size of the ioctl's argument wrongly.)
+pub struct VirtualMouse(File);
+
+const fn iow(nr: u64, size: usize) -> u64 {
+    (1 << 30) | ((size as u64) << 16) | ((b'U' as u64) << 8) | nr
+}
+
+impl VirtualMouse {
+    pub fn new(l: &Looks) -> io::Result<Self> {
+        let m = VirtualMouse(File::options().write(true).open("/dev/uinput")?);
+        m.set(100, 1)?; // EV_KEY; EV_SYN is implied
+        for (kind, codes, nr) in [(1, &l.keys, 101), (2, &l.relative, 102), (4, &l.misc, 104)] {
+            if !codes.is_empty() {
+                m.set(100, kind)?;
+            }
+            codes.iter().try_for_each(|c| m.set(nr, *c))?;
+        }
+        l.properties.iter().try_for_each(|p| m.set(110, *p))?;
+        if !l.absolute.is_empty() {
+            m.set(100, 3)?;
+        }
+        for (axis, info) in &l.absolute {
+            m.set(103, *axis)?;
+            let mut b = axis.to_ne_bytes().to_vec(); // struct uinput_abs_setup
+            b.extend([0; 2]);
+            b.extend(info.iter().flat_map(|v| v.to_ne_bytes()));
+            m.ioctl(iow(4, b.len()), b.as_ptr() as usize)?;
+        }
+        m.ioctl(iow(108, size_of::<usize>()), l.phys.as_ptr() as usize)?;
+        let mut b: Vec<u8> = l.id.iter().flat_map(|v| v.to_ne_bytes()).collect(); // struct uinput_setup
+        b.extend(&l.name[..l.name.len().min(79)]);
+        b.resize(8 + 80 + 4, 0);
+        m.ioctl(iow(3, b.len()), b.as_ptr() as usize)?;
+        m.ioctl(((b'U' as u64) << 8) | 1, 0)?;
+        Ok(m)
+    }
+
+    fn set(&self, nr: u64, code: u16) -> io::Result<()> {
+        self.ioctl(iow(nr, size_of::<libc::c_int>()), usize::from(code))
+    }
+
+    /// `arg` is a number, or the address of a live buffer of the size encoded in `request`
+    /// (for the physical path, of a C string). Only called above.
+    fn ioctl(&self, request: u64, arg: usize) -> io::Result<()> {
+        // SAFETY: every pointer passed in comes from a buffer that outlives this call, and the
+        // kernel only reads from it, up to the encoded size or the string's end.
+        let r = unsafe { libc::ioctl(self.0.as_raw_fd(), request as libc::Ioctl, arg) };
+        if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    }
+
+    /// Send events (type, code, value) in one go; the kernel fills in the time.
+    pub fn send(&mut self, events: &[(u16, u16, i32)]) -> io::Result<()> {
+        let mut b = Vec::with_capacity(events.len() * 24);
+        for (t, c, v) in events {
+            b.extend([0u8; size_of::<libc::timeval>()]); // struct input_event
+            b.extend(t.to_ne_bytes());
+            b.extend(c.to_ne_bytes());
+            b.extend(v.to_ne_bytes());
+        }
+        self.0.write_all(&b)
+    }
 }

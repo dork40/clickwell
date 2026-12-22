@@ -14,14 +14,13 @@ use crate::hyperx::{self, Usb};
 use crate::pyjson::{Map, int};
 use crate::remap::{self, MacroEvent, Out, Remapper};
 use crate::settings::{self, ALL};
-use crate::sys;
+use crate::sys::{self, Looks, VirtualMouse};
 use evdev::raw_stream::RawDevice;
-use evdev::uinput::VirtualDevice;
-use evdev::{AttributeSet, EventType, InputEvent, KeyCode, UinputAbsSetup};
+use evdev::{AbsInfo, EventType, KeyCode};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::inotify;
 use std::collections::{BTreeSet, HashSet, VecDeque};
-use std::ffi::CString;
+use std::ffi::CStr;
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -30,6 +29,7 @@ use std::time::Instant;
 /// The virtual copy's physical path. The Python version uses the same, so neither filters the
 /// other's output.
 pub const PHYS: &str = "clickwell-debounce";
+const PHYS_C: &CStr = c"clickwell-debounce";
 /// The desktop needs a moment to see the copy before the real mouse goes quiet.
 const SETTLE: f64 = 0.2;
 
@@ -198,7 +198,7 @@ struct Lane {
     path: PathBuf,
     name: String,
     dev: RawDevice,
-    copy: VirtualDevice,
+    copy: VirtualMouse,
     logic: Logic,
     /// None while the real mouse still works directly; the time it may be taken over.
     grab_at: Option<f64>,
@@ -207,28 +207,27 @@ struct Lane {
 }
 
 /// A virtual mouse with the same name and abilities, so per-mouse desktop settings still match.
-fn copy_of(dev: &RawDevice, extra: BTreeSet<u16>) -> io::Result<VirtualDevice> {
-    let mut name = dev.name().unwrap_or("Mouse").as_bytes().to_vec();
-    name.truncate(78); // the kernel's limit
-    let phys = CString::new(PHYS)?;
-    let mut keys: AttributeSet<KeyCode> = dev.supported_keys().into_iter().flat_map(|k| k.iter()).collect();
-    for k in extra {
-        keys.insert(KeyCode::new(k));
-    }
-    let mut b = VirtualDevice::builder()?.name(&name).input_id(dev.input_id()).with_phys(&phys)?;
-    b = b.with_keys(&keys)?.with_properties(dev.properties())?;
-    if let Some(a) = dev.supported_relative_axes() {
-        b = b.with_relative_axes(a)?;
-    }
-    if let Some(m) = dev.misc_properties() {
-        b = b.with_msc(m)?;
-    }
-    if dev.supported_absolute_axes().is_some() {
-        for (code, info) in dev.get_absinfo()? {
-            b = b.with_absolute_axis(&UinputAbsSetup::new(code, info))?;
+fn copy_of(dev: &RawDevice, extra: BTreeSet<u16>) -> io::Result<VirtualMouse> {
+    let id = dev.input_id();
+    let mut keys: BTreeSet<u16> = dev.supported_keys().into_iter().flat_map(|k| k.iter()).map(|k| k.0).collect();
+    keys.extend(extra);
+    let absolute = match dev.supported_absolute_axes() {
+        None => vec![],
+        Some(_) => {
+            let six = |i: AbsInfo| [i.value(), i.minimum(), i.maximum(), i.fuzz(), i.flat(), i.resolution()];
+            dev.get_absinfo()?.map(|(a, i)| (a.0, six(i))).collect()
         }
-    }
-    b.build()
+    };
+    VirtualMouse::new(&Looks {
+        name: dev.name().unwrap_or("Mouse").as_bytes(),
+        phys: PHYS_C,
+        id: [id.bus_type().0, id.vendor(), id.product(), id.version()],
+        keys: keys.into_iter().collect(),
+        relative: dev.supported_relative_axes().into_iter().flat_map(|a| a.iter()).map(|a| a.0).collect(),
+        misc: dev.misc_properties().into_iter().flat_map(|m| m.iter()).map(|m| m.0).collect(),
+        properties: dev.properties().iter().map(|p| p.0).collect(),
+        absolute,
+    })
 }
 
 fn buttons_down(dev: &RawDevice) -> bool {
@@ -266,12 +265,16 @@ impl Lane {
     }
 
     fn write(&mut self, out: &mut Vec<Event>) -> io::Result<()> {
-        out.pop_if(|e| *e == SYN); // emit() ends the report itself
-        if out.is_empty() {
+        if out.iter().all(|e| *e == SYN) {
+            out.clear(); // nothing but an empty report
             return Ok(());
         }
-        let ev: Vec<_> = out.drain(..).map(|(t, c, v)| InputEvent::new(t, c, v)).collect();
-        self.copy.emit(&ev)
+        if out.last() != Some(&SYN) {
+            out.push(SYN);
+        }
+        let done = self.copy.send(out);
+        out.clear();
+        done
     }
 
     fn read(&mut self, now: f64) -> io::Result<()> {
@@ -279,6 +282,8 @@ impl Lane {
         if self.grab_at.is_some() {
             return Ok(()); // the desktop still gets these itself
         }
+        #[cfg(feature = "fakes")] // the VM test checks that a hang can't take the mouse away
+        while std::env::var_os("CLICKWELL_TEST_HANG").is_some() && events.contains(&(EV_KEY, 0x117, 1)) {}
         let mut out = Vec::with_capacity(events.len() + 1);
         for e in events {
             const SYN_DROPPED: u16 = 3;

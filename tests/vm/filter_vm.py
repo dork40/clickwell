@@ -1,0 +1,407 @@
+#!/usr/bin/python3
+"""Click filter tests with real kernel input devices, inside a throwaway virtual machine.
+
+    /usr/bin/python3 tests/vm/filter_vm.py [--python DIR]
+
+A uinput mouse made on a normal system is a real mouse to its desktop. So this boots the
+installed kernel in qemu with a tiny in-memory system (Python, python-evdev, the two filters)
+and does everything there; the host never sees a device. Needs qemu, /dev/kvm and a readable
+/boot/vmlinuz-*. Prints one line per check and the measured numbers, for the Rust filter and
+for the Python one.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent / "../.."
+
+
+# ------------------------------------------------------------------ outside: build and boot
+def host():
+    os.chdir(REPO)
+    src = Path(sys.argv[sys.argv.index("--python") + 1]) if "--python" in sys.argv else REPO
+    subprocess.run(["cargo", "build", "-j3", "--release", "-p", "clickwell-cli", "--features", "clickwell-core/fakes",
+                    "--target-dir", str(REPO / "target/vm")], cwd=REPO, check=True)
+    rel = os.uname().release
+    mods = Path("/usr/lib/modules") / rel
+    kernel = next(p for p in (mods / "vmlinuz", *Path("/boot").glob("vmlinuz-*")) if os.access(p, os.R_OK))
+    with tempfile.TemporaryDirectory(prefix="cw-vm-") as t:
+        root = Path(t) / "root"
+
+        def add(path):
+            """A file and the libraries it needs, at the same place."""
+            path = Path(path)
+            dst = root / str(path).lstrip("/")
+            if dst.exists():
+                return
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dst)
+            out = subprocess.run(["ldd", path], capture_output=True, text=True).stdout
+            for w in out.split():
+                if w.startswith("/"):
+                    add(w)
+        for d in ("usr/bin", "usr/lib", "proc", "sys", "dev", "tmp", "root"):
+            (root / d).mkdir(parents=True)
+        for link in ("bin", "sbin", "lib", "lib64"):
+            (root / link).symlink_to("usr/bin" if "bin" in link else "usr/lib")
+        for tool in ("python3", "sh", "env", "mount", "modprobe", "touch"):
+            add(os.path.realpath(shutil.which(tool, path="/usr/bin")))
+            real = os.path.realpath(f"/usr/bin/{tool}")
+            if real != f"/usr/bin/{tool}":
+                (root / "usr/bin" / tool).symlink_to(real)
+        py = Path(subprocess.run(["/usr/bin/python3", "-c", "import os; print(os.__file__)"], capture_output=True,
+                                 text=True).stdout.strip()).parent
+        skip = shutil.ignore_patterns("test", "tests", "idlelib", "tkinter", "site-packages", "__pycache__", "ensurepip")
+        shutil.copytree(py, root / str(py).lstrip("/"), ignore=skip, dirs_exist_ok=True)
+        ev = Path(subprocess.run(["/usr/bin/python3", "-c", "import evdev; print(evdev.__file__)"], capture_output=True,
+                                 text=True).stdout.strip()).parent
+        shutil.copytree(ev, root / str(ev).lstrip("/"))
+        for so in list((root / str(py).lstrip("/")).rglob("*.so")):
+            for w in subprocess.run(["ldd", so], capture_output=True, text=True).stdout.split():
+                if w.startswith("/usr/lib/lib"):
+                    add(w)
+        ko = next(mods.rglob("uinput.ko*"))
+        out = root / "uinput.ko"
+        out.write_bytes(subprocess.run(["zstd", "-dc", ko], capture_output=True, check=True).stdout
+                        if ko.suffix == ".zst" else ko.read_bytes())
+        add(REPO / "target/vm/release/clickwell-rs")
+        shutil.copy2(REPO / "target/vm/release/clickwell-rs", root / "clickwell-rs")
+        shutil.copytree(src / "clickwell", root / "py/clickwell", ignore=shutil.ignore_patterns("__pycache__", "icons"))
+        shutil.copy2(__file__, root / "vm.py")
+        init = root / "init"
+        init.write_text("#!/usr/bin/sh\nexport PATH=/usr/bin HOME=/root\nmount -t proc p /proc\nmount -t sysfs s /sys\n"
+                        "mount -t devtmpfs d /dev 2>/dev/null\nexec /usr/bin/python3 -B /vm.py --guest\n")
+        init.chmod(0o755)
+        image = Path(t) / "initramfs"
+        files = subprocess.run(["find", ".", "-print0"], cwd=root, capture_output=True).stdout
+        with open(image, "wb") as f:
+            subprocess.run(["cpio", "--null", "-o", "-H", "newc", "--quiet", "--owner=+0:+0"], cwd=root, input=files, stdout=f, check=True)
+        p = subprocess.run(["timeout", "240", "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "2G",
+                            "-nodefaults", "-no-reboot", "-display", "none", "-serial", "stdio", "-net", "none",
+                            "-kernel", str(kernel), "-initrd", str(image),
+                            "-append", "console=ttyS0 quiet panic=-1 rdinit=/init"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    lines = [ln.strip() for ln in p.stdout.splitlines()]
+    shown = [ln[3:] for ln in lines if ln.startswith("@@ ")]
+    print("\n".join(shown) or p.stdout[-3000:] + p.stderr)
+    done = bool(shown) and shown[-1].startswith("done")
+    return 0 if done and not any(ln.startswith("FAIL rust") for ln in shown) else 1
+
+
+# ------------------------------------------------------------------ inside
+def say(*a):
+    print("\n@@", *a, flush=True)
+
+
+class Guest:
+    def __init__(self, which):
+        self.which = which
+        self.proc = None
+        self.fake = None
+
+    # -------------------------------------------------------- helpers
+    def mouse(self, phys="usb-test/input0", name="Test Mouse"):
+        import evdev
+        from evdev import ecodes as e
+        caps = {e.EV_KEY: list(range(0x110, 0x118)), e.EV_REL: [e.REL_X, e.REL_Y, e.REL_WHEEL, e.REL_WHEEL_HI_RES],
+                e.EV_MSC: [e.MSC_SCAN]}
+        return evdev.UInput(caps, name=name, phys=phys, vendor=0x1234, product=0x77)
+
+    def start(self, settings, env=None):
+        conf = Path("/root/.config/clickwell")
+        conf.mkdir(parents=True, exist_ok=True)
+        (conf / "settings.json").write_text(json.dumps(settings))
+        cmd = ["/clickwell-rs", "--filter"] if self.which == "rust" else \
+            ["/usr/bin/python3", "-B", "-u", "-c", "from clickwell import filter; filter.main()"]   # without GTK
+        self.proc = subprocess.Popen(cmd, env={**os.environ, "PYTHONPATH": "/py", **(env or {})}, cwd="/",
+                                     stdout=open("/tmp/log", "w"), stderr=subprocess.STDOUT)
+
+    def node(self, phys, name="Test Mouse", timeout=5.0):
+        import evdev
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            for p in evdev.list_devices():
+                try:
+                    d = evdev.InputDevice(p)
+                except OSError:
+                    continue
+                if d.phys == phys and d.name == name:
+                    return d
+                d.close()
+            time.sleep(0.02)
+        return None
+
+    def copy(self, **kw):
+        d = self.node("clickwell-debounce", **kw)
+        if d:
+            time.sleep(0.5)      # both are holding the mouse by now
+        return d
+
+    def stop(self, sig=15):
+        if self.proc and self.proc.poll() is None:
+            self.proc.send_signal(sig)
+            self.proc.wait(10)
+        self.proc = None
+
+    @staticmethod
+    def events(d, seconds=0.15):
+        import select
+        out, end = [], time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            if select.select([d.fd], [], [], left)[0]:
+                try:
+                    out += [(ev.type, ev.code, ev.value) for ev in d.read() if ev.type != 0]
+                except OSError:
+                    out.append("gone")
+                    break
+        return out
+
+    @staticmethod
+    def send(ui, *evs, gap=0.0):
+        for ev in evs:
+            ui.write(*ev)
+            ui.syn()
+            if gap:
+                time.sleep(gap)
+
+    def usable(self, name="usb-test/input0"):
+        """The real mouse works directly again: a second reader gets its events."""
+        d = self.node(name)
+        self.send(self.fake, (1, 0x110, 1), (1, 0x110, 0))
+        got = self.events(d)
+        d.close()
+        return got == [(1, 0x110, 1), (1, 0x110, 0)]
+
+    # -------------------------------------------------------- checks
+    def t_everything_passes_through(self):
+        self.start({"*": {"debounce_ms": 10}})
+        d = self.copy()
+        want = [(2, 0, 5), (2, 1, -7), (2, 8, 1), (2, 11, 120), (4, 4, 0x90001), (1, 0x111, 1)]
+        self.send(self.fake, *want)
+        return self.events(d) == want and d.info.vendor == 0x1234
+
+    def t_bounces_are_removed(self):
+        self.start({"*": {"debounce_ms": 30}})
+        d = self.copy()
+        L = 0x110
+        self.send(self.fake, (1, L, 1), (1, L, 0), (1, L, 1), gap=0.003)
+        time.sleep(0.05)
+        self.send(self.fake, (1, L, 0), (1, L, 1), (1, L, 0), gap=0.003)
+        return self.events(d) == [(1, L, 1), (1, L, 0)]
+
+    def t_buttons_are_remapped(self):
+        self.start({"test-mouse": {"remap": {"BTN_SIDE": {"type": "key", "keys": "ctrl+c"},
+                                             "BTN_EXTRA": {"type": "macro", "text": "Hi"},
+                                             "BTN_TASK": {"type": "command", "cmd": "touch /tmp/ran-$HOME"},
+                                             "BTN_BACK": {"type": "disabled"}}}})
+        d = self.copy()
+        os.makedirs("/tmp/ran-/", exist_ok=True)
+        self.send(self.fake, (1, 0x113, 1), (1, 0x113, 0), (1, 0x116, 1), (1, 0x116, 0), (1, 0x114, 1), (1, 0x114, 0),
+                  (1, 0x117, 1), (1, 0x117, 0))
+        want = [(1, 29, 1), (1, 46, 1), (1, 46, 0), (1, 29, 0),
+                (1, 42, 1), (1, 35, 1), (1, 35, 0), (1, 42, 0), (1, 23, 1), (1, 23, 0)]
+        ok = self.events(d, 0.4) == want
+        return ok and os.path.exists("/tmp/ran-/root")
+
+    def t_kill_gives_the_mouse_back(self):
+        self.start({"*": {"debounce_ms": 10}})
+        d = self.copy()
+        self.send(self.fake, (1, 0x111, 1))
+        held = self.events(d) == [(1, 0x111, 1)]
+        self.stop(9)
+        gone = self.events(d)[-1:] == ["gone"]
+        self.send(self.fake, (1, 0x111, 0))
+        return held and gone and self.usable()
+
+    def t_stop_releases_held_buttons(self):
+        self.start({"*": {"debounce_ms": 10}})
+        d = self.copy()
+        self.send(self.fake, (1, 0x111, 1))
+        self.events(d)
+        self.proc.send_signal(15)
+        got = self.events(d, 1.0)
+        self.proc.wait(5)
+        self.send(self.fake, (1, 0x111, 0))
+        return got == [(1, 0x111, 0), "gone"] and self.usable()
+
+    def t_stop_releases_click_lock(self):
+        self.start({"*": {"click_lock_ms": 300}})
+        d = self.copy()
+        self.send(self.fake, (1, 0x110, 1))
+        time.sleep(0.4)
+        self.send(self.fake, (1, 0x110, 0))
+        locked = self.events(d) == [(1, 0x110, 1)]
+        self.proc.send_signal(15)
+        got = self.events(d, 1.0)
+        return locked and got == [(1, 0x110, 0), "gone"]
+
+    def t_hang_gives_the_mouse_back(self):
+        if self.which != "rust":
+            return None                      # has no protection to test
+        self.start({"*": {"debounce_ms": 10}}, {"CLICKWELL_TEST_HANG": "1"})
+        self.copy()
+        self.send(self.fake, (1, 0x117, 1), (1, 0x117, 0))      # the test build hangs on this one
+        try:
+            self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            return False
+        return self.usable()
+
+    def t_started_with_a_button_held(self):
+        """The desktop saw the press, so it must see the release too."""
+        raw = self.node("usb-test/input0")
+        self.send(self.fake, (1, 0x110, 1))
+        self.start({"*": {"debounce_ms": 10}})
+        time.sleep(1.5)
+        self.send(self.fake, (1, 0x110, 0))
+        seen = self.events(raw, 0.5)
+        return seen == [(1, 0x110, 1), (1, 0x110, 0)]
+
+    def t_unplug_and_replug(self):
+        self.start({"*": {"debounce_ms": 10}})
+        d = self.copy()
+        self.fake.close()
+        gone = self.events(d, 1.0)[-1:] == ["gone"]
+        self.fake = self.mouse()
+        d = self.copy(timeout=8)
+        self.send(self.fake, (2, 0, 9))
+        return gone and d is not None and self.events(d) == [(2, 0, 9)]
+
+    def t_second_mouse_joins(self):
+        self.start({"*": {"debounce_ms": 10}})
+        self.copy()
+        two = self.mouse("usb-test/input9", "Other Mouse")
+        try:
+            return self.copy(name="Other Mouse", timeout=5) is not None
+        finally:
+            two.close()
+
+    def t_touchpad_is_left_alone(self):
+        pad = self.mouse("i8042/serio1", "Touchpad")
+        self.start({"*": {"debounce_ms": 10}})
+        self.copy()
+        try:
+            return self.node("clickwell-debounce", name="Touchpad", timeout=0.5) is None
+        finally:
+            pad.close()
+
+    def t_nothing_is_lost_at_8000_hz(self):
+        self.start({"*": {"debounce_ms": 10}})
+        d = self.copy()
+        # the reader is a process of its own, or this one's busy loop would hold it up
+        r, w = os.pipe()
+        if os.fork() == 0:
+            os.write(w, str(sum(e[2] for e in self.events(d, 3.0) if e[0] == 2)).encode())
+            os._exit(0)
+        t = time.monotonic()
+        for _ in range(12000):
+            self.send(self.fake, (2, 0, 1))
+            t += 1 / 8000
+            while time.monotonic() < t:
+                pass
+        got = int(os.read(r, 99))
+        os.wait()
+        if got != 12000:
+            say("     arrived:", got, "of 12000")
+        return got == 12000
+
+    # -------------------------------------------------------- numbers
+    def delay(self, filtered):
+        """Median and 99th percentile, in microseconds, from writing an event to its kernel
+        timestamp on the node the desktop would read."""
+        import fcntl
+        import struct
+        if filtered:
+            self.start({"*": {"debounce_ms": 1}})
+        d = self.copy() if filtered else self.node("usb-test/input0")
+        fcntl.ioctl(d.fd, 0x400445A0, struct.pack("i", time.CLOCK_MONOTONIC))
+        out = []
+        for i in range(3000):
+            t0 = time.monotonic()
+            self.send(self.fake, (2, 0, 1) if i % 2 else (1, 0x117, 1 - i // 2 % 2))
+            time.sleep(0.002)
+            try:
+                out += [(ev.timestamp() - t0) * 1e6 for ev in d.read() if ev.type != 0][:1]
+            except BlockingIOError:
+                pass
+        out.sort()
+        return out[len(out) // 2], out[int(len(out) * 0.99)]
+
+    def cost(self):
+        """(proportional memory MB, CPU % idle, wakeups/s idle, CPU % while moving at 1000 Hz)"""
+        self.start({"*": {"debounce_ms": 10}})
+        self.copy()
+        pid = self.proc.pid
+
+        def cpu():
+            f = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+            return (int(f[11]) + int(f[12])) / os.sysconf("SC_CLK_TCK")
+
+        def switches():
+            return sum(int(ln.split()[1]) for ln in open(f"/proc/{pid}/status") if "ctxt_switches" in ln)
+        c, s, t = cpu(), switches(), time.monotonic()
+        time.sleep(10)
+        dt = time.monotonic() - t
+        idle, wake = (cpu() - c) / dt * 100, (switches() - s) / dt
+        pss = next(int(ln.split()[1]) for ln in open(f"/proc/{pid}/smaps_rollup") if ln.startswith("Pss:")) / 1024
+        c, t = cpu(), time.monotonic()
+        while time.monotonic() - t < 5:
+            self.send(self.fake, (2, 0, 1))
+            time.sleep(0.0009)
+        return pss, idle, wake, (cpu() - c) / 5 * 100
+
+    def run(self):
+        for name in [n for n in dir(self) if n.startswith("t_")]:
+            self.fake = self.mouse()
+            time.sleep(0.2)
+            try:
+                ok = getattr(self, name)()
+            except Exception as ex:  # noqa: BLE001
+                ok = False
+                name += f" ({type(ex).__name__}: {ex})"
+            say("skip" if ok is None else "ok  " if ok else "FAIL", self.which, name[2:].replace("_", " "))
+            if ok is False:
+                say("     log:", open("/tmp/log").read()[-300:].replace("\n", " | "))
+            self.stop(9)
+            self.fake.close()
+            time.sleep(0.1)
+        self.fake = self.mouse()
+        time.sleep(0.2)
+        base = self.delay(False)
+        d = self.delay(True)
+        self.stop()
+        say(f"num  {self.which} added delay: median {d[0] - base[0]:.0f} us, 99% {d[1] - base[1]:.0f} us "
+            f"(without filter {base[0]:.0f} / {base[1]:.0f})")
+        c = self.cost()
+        self.stop()
+        self.fake.close()
+        say(f"num  {self.which} memory {c[0]:.1f} MB, idle CPU {c[1]:.2f} %, idle wakeups {c[2]:.1f}/s, "
+            f"CPU moving at 1000 Hz {c[3]:.1f} %")
+
+
+def guest():
+    try:
+        os.makedirs("/tmp", exist_ok=True)
+        with open("/uinput.ko", "rb") as f:
+            import ctypes
+            libc = ctypes.CDLL(None, use_errno=True)
+            if libc.syscall(313, f.fileno(), b"", 0):     # finit_module
+                say("FAIL rust can't load uinput", os.strerror(ctypes.get_errno()))
+        for which in ("rust", "python"):
+            Guest(which).run()
+        say("done")
+    except BaseException as ex:  # noqa: BLE001
+        import traceback
+        say("FAIL rust driver", repr(ex), traceback.format_exc().replace("\n", " | "))
+    time.sleep(0.5)      # let the console finish
+    open("/proc/sysrq-trigger", "w").write("b")
+    time.sleep(5)
+
+
+if __name__ == "__main__":
+    guest() if "--guest" in sys.argv else sys.exit(host())

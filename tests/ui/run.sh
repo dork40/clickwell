@@ -1,6 +1,7 @@
 #!/bin/sh
 # Test the window on a private, invisible display with made-up mice.
 #   tests/ui/run.sh [folder for the pictures]
+# Needs Xvfb or Xvnc, and xdotool for the pointer on that display.
 # The desktop you are using never sees it: own display, own D-Bus, own (temporary) home.
 set -eu
 cd "$(dirname "$0")/../.."

@@ -160,11 +160,16 @@ fn hyperx_packets_are_byte_identical() {
     }
     for c in arr(&f["saves"]) {
         let ops = hyperx::save_sequence(rgb(&c["rgb"]));
-        let got: Vec<Value> =
-            ops.iter().map(|o| if let Op::Set(p) = o { hex(p).into() } else { Value::Null }).collect();
-        assert_eq!(got.len(), 208);
-        for (i, (g, w)) in got.iter().zip(arr(&c["ops"])).enumerate() {
-            assert_eq!(g, w, "packet {i}");
+        assert_eq!(ops.len(), 208);
+        // The one difference, on purpose: Python writes NGENUITY's settings block over the
+        // mouse's own, this version writes back the one it just read (docs/hyperx-protocol.md).
+        assert_eq!((&ops[2], &ops[5]), (&Op::ReadSettings, &Op::KeepSettings));
+        for (i, (o, w)) in ops.iter().zip(arr(&c["ops"])).enumerate() {
+            match o {
+                Op::Set(p) => assert_eq!(hex(p), *w, "packet {i}"),
+                Op::Get | Op::ReadSettings => assert!(w.is_null(), "packet {i}"),
+                Op::KeepSettings => assert!(w.as_str().unwrap().starts_with("000000000000000000000000fc"), "{w}"),
+            }
         }
     }
     for c in arr(&f["scale"]) {

@@ -8,7 +8,7 @@ use adw::prelude::*;
 use clickwell_app::ui::{Ui, World};
 use clickwell_app::window::{self, PAGES};
 use clickwell_core::battery::{self, UpowerDevice};
-use clickwell_core::ctx::Ctx;
+use clickwell_core::ctx::{Ctx, Output};
 use clickwell_core::devices::{Caps, Device, Info};
 use clickwell_core::fakes::{self, FakeHost, FakeMouse, Log};
 use clickwell_core::health::Check;
@@ -269,6 +269,41 @@ impl Scene {
     }
 }
 
+/// The real pointer and keyboard of the private display: goes through X, GTK's gestures and the
+/// window's own controllers, like a hand does.
+async fn hand(cmd: &str) {
+    let mut c = std::process::Command::new("xdotool").args(cmd.split(' ')).spawn().expect("xdotool is installed");
+    while c.try_wait().unwrap().is_none() {
+        wait(5).await;
+    }
+    wait(30).await;
+}
+
+/// Where on the display a spot of a widget is, from 0 (left) to 1 (right). There is no window
+/// manager, so the window sits in the corner.
+fn spot(w: &impl IsA<gtk::Widget>, at: f64) -> (i32, i32) {
+    let win = w.native().unwrap();
+    let p = gtk::graphene::Point::new((f64::from(w.width()) * at) as f32, w.height() as f32 / 2.0);
+    let p = w.compute_point(&win, &p).unwrap();
+    let (dx, dy) = win.surface_transform();
+    ((f64::from(p.x()) + dx) as i32, (f64::from(p.y()) + dy) as i32)
+}
+
+async fn go(w: &impl IsA<gtk::Widget>, at: f64) {
+    let (x, y) = spot(w, at);
+    hand(&format!("mousemove {x} {y}")).await;
+}
+
+/// Press at one spot, move in steps, let go at another.
+async fn drag(w: &impl IsA<gtk::Widget>, from: f64, to: f64) {
+    go(w, from).await;
+    hand("mousedown 1").await;
+    for i in 1..=12 {
+        go(w, from + (to - from) * f64::from(i) / 12.0).await;
+    }
+    hand("mouseup 1").await;
+}
+
 struct Report(Cell<u32>);
 
 impl Report {
@@ -321,7 +356,7 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     let drops: Vec<gtk::Button> =
         all::<gtk::Button>(&win).into_iter().filter(|b| b.has_css_class("cw-drop")).collect();
     drops[5].emit_clicked();
-    wait(200).await;
+    wait(300).await;
     r.is(s.log.take() == ["show #24d3e6 80% on"], "a colour shows on the mouse at once");
     wait(900).await;
     r.is(s.log.take().is_empty(), "and isn't stored while the hand may be on the mouse");
@@ -348,8 +383,8 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     wait(1000).await;
     let log = s.log.take();
     r.is(
-        (3..=9).contains(&log.len()) && log.iter().all(|l| l.starts_with("show")),
-        &format!("dragging the hue only shows colours, and few of them ({})", log.len()),
+        log.len() == 1 && log[0].starts_with("show"),
+        &format!("many changes in a row show one colour, the last ({})", log.len()),
     );
     scales[2].set_value(43.0);
     wait(1000).await;
@@ -463,14 +498,15 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     );
     s.shot(out, "clicks-working").await;
     s.host.take();
-    s.ui.pressed.set(Some(std::time::Instant::now()));
+    go(&deb, 0.5).await;
+    hand("mousedown 1").await;
     for ms in [30.0, 0.0, 60.0] {
         deb.set_value(ms);
         wait(400).await;
     }
     let touched = |c: Vec<Vec<String>>| c.iter().any(|c| c[0] == "systemctl");
     r.is(texts(&win).contains("when you let go") && !touched(s.host.take()), "no service is touched while dragging");
-    s.ui.pressed.set(None);
+    hand("mouseup 1").await;
     wait(500).await;
     r.is(s.stored()["*"]["debounce_ms"] == 60 && !touched(s.host.take()), "a running filter isn't restarted either");
     drop(board);
@@ -598,6 +634,76 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     r.is(s.stored()["*"]["speed"] == -0.75, "a change made just before closing is kept");
 }
 
+/// The debounce and colour sliders worked with a real pointer, wheel and keys.
+async fn by_hand(app: &adw::Application, r: &Report, out: &Path) {
+    let s = Scene::open(app, Kind::Haste).await;
+    let win = s.ui.window.clone();
+    s.page("clicks").await;
+    let deb = all::<gtk::Scale>(&win).remove(0);
+    deb.set_value(12.0);
+    let ms = |s: &Scene| s.stored()["*"]["debounce_ms"].as_i64().unwrap_or(-1);
+    let started =
+        |s: &Scene| s.host.take().iter().any(|c| c.join(" ").contains("restart clickwell-rs-filter.service"));
+    let page = deb.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>().unwrap();
+    s.host.take();
+    let moves = [("dragged right", 0.15, 0.9), ("dragged to zero", 0.9, 0.0), ("dragged from zero", 0.02, 0.6)];
+    for (what, from, to) in moves.into_iter().chain([("clicked on its track", 0.3, 0.3)]) {
+        drag(&deb, from, to).await;
+        wait(600).await;
+        let (v, now, on) = (deb.value().round() as i64, ms(&s), started(&s));
+        let ok = v == now && (now - (to * 80.0) as i64).abs() < 4 && on; // at zero too: remapped buttons need it
+        r.is(ok, &format!("debounce {what}: slider {v}, saved {now}, service started {on}"));
+    }
+    s.shot(out, "by-hand").await;
+    hand("key Right").await;
+    hand("key Right").await;
+    wait(600).await;
+    r.is(deb.value().round() as i64 == ms(&s) && started(&s), &format!("debounce with the arrow keys: {}", ms(&s)));
+    let before = ms(&s);
+    go(&deb, 0.5).await;
+    hand("click --repeat 3 5").await;
+    wait(500).await;
+    r.is(ms(&s) == before && page.vadjustment().value() > 0.0, "the wheel scrolls the page and changes nothing");
+    page.vadjustment().set_value(0.0);
+    wait(200).await;
+    s.host.take();
+    // a release that got lost must not keep the filter from starting
+    s.ui.pressed.set(Some(std::time::Instant::now()));
+    deb.set_value(33.0);
+    go(&deb, 0.7).await;
+    wait(700).await;
+    r.is(ms(&s) == 33 && started(&s), "a lost button release holds nothing up");
+    let no = Output { code: 1, err: "Unit is broken".into(), ..Default::default() };
+    s.host.replies.lock().unwrap().insert("systemctl --user restart clickwell-rs-filter.service".into(), no);
+    drag(&deb, 0.4, 0.75).await;
+    wait(600).await;
+    let shown = texts(&win).contains("Unit is broken");
+    r.is(
+        ms(&s) == deb.value().round() as i64 && shown,
+        "the time is kept when the filter can't start, and the window says why",
+    );
+
+    s.page("light").await;
+    s.log.take();
+    let hue = all::<gtk::Scale>(&win).remove(0);
+    go(&hue, 0.2).await;
+    hand("mousedown 1").await;
+    for i in 0..12 {
+        go(&hue, 0.2 + 0.05 * f64::from(i)).await;
+        wait(100).await;
+    }
+    let (held, said) = (s.log.take(), texts(&win).contains("Stored in the mouse"));
+    hand("mouseup 1").await;
+    wait(500).await;
+    let after = s.log.take();
+    r.is(held.is_empty() && !said, &format!("while a colour is dragged the mouse is left alone {held:?}"));
+    r.is(after.len() == 1 && after[0].starts_with("show"), &format!("let go, it is shown once {after:?}"));
+    std::fs::write(s.ctx.runtime.join("clickwell-light-problem"), "odd").unwrap();
+    wait(700).await;
+    r.is(texts(&win).contains("Couldn't store the colour in the mouse: odd."), "a store that fails is reported");
+    s.close().await;
+}
+
 async fn gaming(app: &adw::Application, r: &Report, out: &Path) {
     let s = Scene::open(app, Kind::Gaming).await;
     let win = s.ui.window.clone();
@@ -668,6 +774,7 @@ fn main() {
         let (app, hold, out, f) = (app.clone(), app.hold(), out.clone(), f.clone());
         glib::spawn_future_local(async move {
             let r = Report(Cell::new(0));
+            by_hand(&app, &r, &out).await;
             haste(&app, &r, &out).await;
             gaming(&app, &r, &out).await;
             states(&app, &r, &out).await;

@@ -34,7 +34,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 
 | Feature | Status | Test | Still needs live |
 |---|---|---|---|
-| HyperX Pulsefire Haste 03f0:0f8f: colour, brightness, save | done, packets byte for byte same; stored only while the mouse rests | `hyperx_packets_are_byte_identical`, `a_colour_is_stored_once_and_only_while_nobody_uses_the_mouse`, VM; once on a real mouse | how it feels |
+| HyperX Pulsefire Haste 03f0:0f8f: colour, brightness, save | done, packets byte for byte same except the settings block, which stays the mouse's own; stored only while the mouse rests | `hyperx_packets_are_byte_identical`, `storing_a_colour_leaves_the_mouses_own_settings_alone`, `a_colour_is_stored_once_and_only_while_nobody_uses_the_mouse`, VM; once on a real mouse | how it feels |
 | libratbag: light, effects, DPI, report rate, buttons | done | fake bus, and `ratbag_dbus.rs` over a private D-Bus that checks value types | a libratbag mouse |
 | OpenRGB SDK | done, packets byte for byte same | `openrgb_packets_are_byte_identical` | a real server |
 | Starting and stopping the OpenRGB server | done | none | yes |
@@ -75,9 +75,11 @@ Tab, sizes down to 340x420, and that nothing moves when animations are off. No s
   the chosen time. libinput's own 25 ms of debounce don't apply to virtual mice, so the filter adds them.
 - The filter follows settings.json and lighting.json while it runs. Python restarts it for every change,
   which lets go of the mouse and takes it again.
-- A HyperX colour is shown while choosing and stored once, by `--store-light`, when the mouse has rested for
-  3 seconds. Python stores after every pause, and the pointer stands still for 0.6 s each time. The colour not
-  yet stored is in `light-unsaved`, a file Python ignores.
+- A HyperX colour is shown when the slider is let go, and stored once, by `--store-light`, when the mouse
+  has rested for 3 seconds. Python stores after every pause, and the pointer stands still for 0.6 s each
+  time. The colour not yet stored is in `light-unsaved`, a file Python ignores.
+- Storing a colour leaves the mouse's other settings as they are. Python overwrites them, probably
+  including the DPI levels, with the ones NGENUITY had in the capture.
 - Double-click time also sets `org.gnome.desktop.peripherals.mouse double-click` outside GNOME, because GTK
   on Wayland uses that and not settings.ini.
 - A mouse plugged in while the filter runs is picked up. Python's test for this fails.

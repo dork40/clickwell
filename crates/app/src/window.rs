@@ -422,10 +422,14 @@ pub fn build(app: &adw::Application, world: World) -> Rc<Ui> {
     let me = Rc::downgrade(&ui);
     buttons.connect_event(move |_, e| {
         use gdk::EventType::*;
+        use gdk::ModifierType as M;
+        let held = M::BUTTON1_MASK | M::BUTTON2_MASK | M::BUTTON3_MASK | M::BUTTON4_MASK | M::BUTTON5_MASK;
         if let Some(ui) = me.upgrade() {
             match e.event_type() {
                 ButtonPress | TouchBegin => ui.pressed.set(Some(std::time::Instant::now())),
                 ButtonRelease | TouchEnd | TouchCancel => ui.pressed.set(None),
+                // moving with no button down: its release went somewhere else
+                MotionNotify if !e.modifier_state().intersects(held) => ui.pressed.set(None),
                 _ => {}
             }
         }

@@ -341,7 +341,7 @@ class Guest:
             took = time.monotonic() - t
             all_ = tape.read_text().split()
             say("     tape:", len(moving), "while moving:", " ".join(all_), f"stored {took:.1f} s after the last touch")
-            return "store" not in "".join(held) and 2 <= len(moving) <= 5 and all_[-1] == "store:00ff00" \
+            return "store" not in "".join(held) and not moving and all_[-1] == "store:00ff00" \
                 and "".join(all_).count("store") == 1 and 2.8 < took < 4.5 \
                 and not Path("/root/.config/clickwell/light-unsaved").exists()
         finally:

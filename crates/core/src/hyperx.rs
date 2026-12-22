@@ -2,8 +2,8 @@
 //!
 //! Every command is a 64-byte feature report sent as a control transfer to interface 3, which
 //! has no hidraw node, so it goes through /dev/bus/usb. *Direct* frames show at once but fade
-//! after a few seconds; the *save* sequence, replayed exactly as NGENUITY sends it, stores the
-//! colour in the mouse.
+//! after a few seconds; the *save* sequence, replayed as NGENUITY sends it, stores the colour in
+//! the mouse. One packet differs: the settings block goes back the way this mouse had it.
 
 use crate::Rgb;
 use crate::ctx::Ctx;
@@ -28,6 +28,10 @@ pub enum Op {
     Set(Packet),
     /// Read the mouse's answer; the save sequence needs these between writes.
     Get,
+    /// Read the settings block the mouse has stored. Anything else ends the sequence here.
+    ReadSettings,
+    /// Write that same block back, with the light at full brightness.
+    KeepSettings,
 }
 
 fn pad(head: &[u8]) -> Packet {
@@ -56,16 +60,35 @@ pub fn frame(rgb: Rgb, brightness: i64, on: bool) -> [Packet; 3] {
     [pad(&[0x04, 0xF2, 0, 0, 0, 0, 0, 0, 2]), pad(&[0x81, r, g, b, 0, 0, 0, 0, 2]), pad(&[])]
 }
 
-/// The settings block NGENUITY writes during a save, up to its last non-zero byte.
-const SETTINGS: [u8; 46] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFC, 0, 0, 0, 0, 0x0F, 0, 0, 0x04, 0, 0x08, 0, 0x11, 0, 0x23, 0, 0, 0, 0, 0,
-    0xFF, 0, 0, 0, 0, 0, 0xFF, 0, 0xFF, 0xFF, 0, 0, 0, 0xFF,
-];
+const END: [u8; 2] = [0xAA, 0x55];
 
-/// NGENUITY's "Save to Mouse". Only the colour differs between two captured saves.
+/// Where the settings block has the light's brightness, and the value NGENUITY has at 100 %.
+/// Clickwell dims the colour itself.
+const BRIGHTNESS: (usize, u8) = (12, 0xFC);
+/// Probably which DPI levels are on, one bit each, and the levels, two bytes each.
+const LEVELS_ON: usize = 17;
+const LEVELS: usize = 20;
+
+/// Is this really the stored settings block? Writing back something else (the echo of a command,
+/// zeros, half an answer) could leave the mouse without DPI levels.
+fn settings_block(p: &Packet) -> Result<(), &'static str> {
+    let level = |i: usize| p[LEVELS + 2 * i] != 0 || p[LEVELS + 2 * i + 1] != 0;
+    let on = p[LEVELS_ON];
+    if p[PACKET - 2..] != END {
+        Err("it has no end mark")
+    } else if p[..BRIGHTNESS.0].iter().any(|b| *b != 0) {
+        Err("it starts wrong")
+    } else if on == 0 || on > 0x1F || (0..5).any(|i| on & (1 << i) != 0 && !level(i)) {
+        Err("its speed levels make no sense")
+    } else {
+        Ok(())
+    }
+}
+
+/// NGENUITY's "Save to Mouse". Only the colour differs between two captured saves. NGENUITY
+/// writes a settings block of its own; here the mouse keeps the one it has.
 pub fn save_sequence((r, g, b): Rgb) -> Vec<Op> {
     use Op::{Get, Set};
-    const END: [u8; 2] = [0xAA, 0x55];
     let cmd = |c: u8, n: u8| Set(pad(&[0x04, c, 0, 0, 0, 0, 0, 0, n]));
     let commit = || Set(ends(&[0x04, 0x02], &END));
     let mut second = [0; 36];
@@ -73,8 +96,8 @@ pub fn save_sequence((r, g, b): Rgb) -> Vec<Op> {
     let mut one = [0; 13];
     one[12] = 1;
 
-    let mut ops = vec![cmd(0x56, 1), Get, Get, cmd(0x57, 1), Get];
-    ops.extend([Set(ends(&SETTINGS, &END)), commit(), Get, cmd(0x55, 1), Get]);
+    let mut ops = vec![cmd(0x56, 1), Get, Op::ReadSettings, cmd(0x57, 1), Get];
+    ops.extend([Op::KeepSettings, commit(), Get, cmd(0x55, 1), Get]);
     ops.extend([Set(ends(&one, &END)), commit(), Get, cmd(0x53, 0xB4), Get]);
     for _ in 0..60 {
         ops.extend([Set(pad(&[0x80, r, g, b])), Set(pad(&second)), Set(pad(&[]))]);
@@ -111,6 +134,31 @@ pub fn find_device(root: &Path) -> Option<PathBuf> {
         }
         Some(format!("/dev/bus/usb/{:03}/{:03}", read("busnum", 10)?, read("devnum", 10)?).into())
     })
+}
+
+/// Run a sequence over one control transfer after the other. Stops at the first problem.
+pub fn run(ops: &[Op], mut transfer: impl FnMut(Setup, &mut Packet) -> io::Result<usize>) -> io::Result<()> {
+    let mut kept = None;
+    for op in ops {
+        let (setup, mut buf) = match op {
+            Op::Set(p) => (SET_REPORT, *p),
+            Op::KeepSettings => (SET_REPORT, kept.ok_or(io::ErrorKind::InvalidInput)?),
+            Op::Get | Op::ReadSettings => (GET_REPORT, [0; PACKET]),
+        };
+        let n = transfer(setup, &mut buf)?;
+        if *op != Op::Get && n != PACKET {
+            return Err(io::Error::other(format!("short transfer {n}/{PACKET}")));
+        }
+        if *op == Op::ReadSettings {
+            settings_block(&buf).map_err(|why| {
+                let t = format!("the mouse's own settings can't be read ({why}), so nothing was written over them");
+                io::Error::new(io::ErrorKind::InvalidData, t)
+            })?;
+            buf[BRIGHTNESS.0] = BRIGHTNESS.1;
+            kept = Some(buf);
+        }
+    }
+    Ok(())
 }
 
 /// Where packets go: the real mouse, or a recorder in tests.
@@ -169,20 +217,13 @@ impl Wire for Usb {
             }
         };
         let pause = ops.contains(&Op::Get); // the save routine needs a moment between packets
-        for op in ops {
-            let (setup, mut buf) = match op {
-                Op::Set(p) => (SET_REPORT, *p),
-                Op::Get => (GET_REPORT, [0; PACKET]),
-            };
-            let n = sys::usb_control(&dev, setup, &mut buf)?;
-            if *op != Op::Get && n != PACKET {
-                return Err(io::Error::other(format!("short write {n}/{PACKET}")));
-            }
+        run(ops, |setup, buf| {
+            let n = sys::usb_control(&dev, setup, buf)?;
             if pause {
                 std::thread::sleep(Duration::from_millis(2));
             }
-        }
-        Ok(())
+            Ok(n)
+        })
     }
 }
 

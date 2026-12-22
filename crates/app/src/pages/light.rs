@@ -186,12 +186,15 @@ fn kept(ui: &Rc<Ui>) -> gtk::Label {
         looking.set(true);
         out.set_visible(true);
         out.set_label(
-            "On the mouse now. It is stored for good once the mouse rests for 3 seconds, so nothing stutters.",
+            "Not in the mouse yet. It is stored once the mouse rests for 3 seconds; until then the old colour may come back.",
         );
         let (me, out, looking) = (Rc::downgrade(ui), out.clone(), looking.clone());
         // the first look comes after the choice was written down
         glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
-            if me.upgrade().is_some_and(|ui| keep::pending(ui.ctx()).is_some()) {
+            if let Some(ui) = me.upgrade().filter(|ui| ui.choosing() || keep::pending(ui.ctx()).is_some()) {
+                if let Some(why) = keep::problem(ui.ctx()) {
+                    out.set_label(&format!("Couldn't store the colour in the mouse: {why}."));
+                }
                 return glib::ControlFlow::Continue;
             }
             looking.set(false);

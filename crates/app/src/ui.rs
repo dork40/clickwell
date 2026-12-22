@@ -130,9 +130,12 @@ pub enum News {
     Page,
 }
 
-/// A shown colour takes a HyperX about 8 ms, and choosing one is done with that same mouse: eight
-/// a second look smooth and leave it 94 % of its time.
+/// How often a mouse that is lit through another program follows while a colour is being chosen.
 const SHOW_MS: u64 = 125;
+/// A shown colour takes a HyperX about 6 ms in which it may not move the pointer, and choosing is
+/// done with that same mouse. So it gets one, once the slider is let go and nothing changed for
+/// this long; the drawing follows at once.
+const SETTLED_MS: u64 = 150;
 
 type Listener = Rc<dyn Fn(&Rc<Ui>, News)>;
 
@@ -353,7 +356,8 @@ impl Ui {
     pub fn settled(self: &Rc<Self>, on: &Later, ms: u64, f: Box<dyn FnOnce()>) {
         let (me, again) = (self.clone(), on.clone());
         on.after(ms, move || {
-            // a release can get lost, for example to a dialog; don't wait for it forever
+            // a release can get lost, for example to a dialog; the next movement tells, and without
+            // one it isn't waited for forever
             if me.pressed.get().is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
                 me.settled(&again, 100, f);
             } else {
@@ -477,6 +481,11 @@ impl Ui {
 
     // -------------------------------------------------------------- light
 
+    /// A new colour hasn't been written down yet: it is still being chosen.
+    pub fn choosing(&self) -> bool {
+        self.show.waiting()
+    }
+
     /// The picked device, if its light can be changed.
     pub fn lit(&self) -> Option<Info> {
         self.hw.borrow().as_ref().map(|h| h.info.clone()).filter(|i| i.caps.lighting)
@@ -499,12 +508,13 @@ impl Ui {
         self.light.replace(map);
         self.tell(News::Light);
         self.describe();
+        if hw.info.native() {
+            let me = self.clone();
+            return self.settled(&self.show, SETTLED_MS, Box::new(move || me.show_light(hw)));
+        }
         if !self.show.waiting() {
             let (me, hw) = (self.clone(), hw.clone());
             self.show.after(SHOW_MS, move || me.show_light(hw));
-        }
-        if hw.info.native() {
-            return;
         }
         let me = self.clone();
         self.save.after(700, move || {
@@ -628,7 +638,7 @@ impl Ui {
             }
             "buttons" => "Click a button on the drawing to change it".into(),
             "clicks" if int(s.get("debounce_ms")) > 0 => format!("Debounce {} ms", int(s.get("debounce_ms"))),
-            "clicks" => "Click the mouse to test it".into(),
+            "clicks" => "Debounce is off. Click the mouse to test it".into(),
             "profiles" => {
                 let p = clickwell_core::profiles::Profiles::load(self.ctx());
                 p.manual().map_or("Normal settings".into(), |m| format!("{m} is on"))

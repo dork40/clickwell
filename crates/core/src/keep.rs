@@ -1,9 +1,10 @@
 //! Getting a colour into the mouse without anyone feeling it.
 //!
 //! Storing one in a HyperX takes 208 transfers, about 0.6 s, and the pointer stands still
-//! meanwhile. So a new colour is only *shown*, and written down as unsaved. A small process
-//! (`--store-light`) keeps it alight, waits until the choice has settled and nobody has touched
-//! the mouse for a while, and stores it once. It is separate from the window, so closing or
+//! meanwhile. So a new colour is only *shown*, once, and written down as unsaved. A small process
+//! (`--store-light`) waits until the choice has settled and nobody has touched the mouse for a
+//! while, and stores it once. Until then it leaves the mouse alone: a shown colour fades back to
+//! the stored one after a few seconds, and showing it again would cost pointer movement. It is separate from the window, so closing or
 //! killing the window loses nothing; if it dies too, the note is still there for the next start.
 
 use crate::Rgb;
@@ -27,11 +28,8 @@ const SETTLED: f64 = 2.0;
 const STILL: f64 = 3.0;
 /// When input devices can't be read, nobody knows whether the mouse moves.
 const BLIND: f64 = 10.0;
-/// A shown colour fades after a few seconds. Showing it again takes the mouse about 8 ms, so it
-/// waits a moment for a pause in the movement.
-const REFRESH: f64 = 1.0;
-const REFRESH_LATEST: f64 = 2.0;
-const PAUSE: f64 = 0.2;
+/// Refused answers in a row before giving up; the colour stays noted for the next start.
+const REFUSED: u32 = 3;
 
 fn note(ctx: &Ctx) -> PathBuf {
     ctx.dir().join("light-unsaved")
@@ -45,7 +43,17 @@ fn exclusive(ctx: &Ctx) -> Option<Lock> {
 /// This colour is what the mouse should have, but doesn't yet.
 pub fn queue(ctx: &Ctx, rgb: Rgb) -> std::io::Result<()> {
     let _lock = exclusive(ctx);
+    let _ = std::fs::remove_file(trouble(ctx));
     write_atomic(&note(ctx), &hex(rgb))
+}
+
+fn trouble(ctx: &Ctx) -> PathBuf {
+    runtime(ctx, "clickwell-light-problem")
+}
+
+/// Why the last try to store the pending colour failed.
+pub fn problem(ctx: &Ctx) -> Option<String> {
+    std::fs::read_to_string(trouble(ctx)).ok()
 }
 
 /// The colour still to be stored.
@@ -59,8 +67,19 @@ pub fn pending(ctx: &Ctx) -> Option<Rgb> {
     Some(wanted)
 }
 
+/// Store it now. If that fails the note stays, together with the reason.
+pub fn store(ctx: &Ctx, wire: &mut dyn Wire, rgb: Rgb) -> std::io::Result<()> {
+    let done = hyperx::show(wire, rgb, 100, true, true);
+    match &done {
+        Ok(()) => stored(ctx, rgb),
+        Err(e) => drop(write_atomic(&trouble(ctx), &e.to_string())),
+    }
+    done
+}
+
 fn stored(ctx: &Ctx, rgb: Rgb) {
     let _lock = exclusive(ctx);
+    let _ = std::fs::remove_file(trouble(ctx));
     if pending(ctx) == Some(rgb) {
         let _ = std::fs::remove_file(note(ctx));
     }
@@ -80,45 +99,26 @@ pub fn store_soon(ctx: &Ctx) {
     }
 }
 
-// ------------------------------------------------------------------ when to do what
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Act {
-    Wait,
-    Show,
-    Store,
-}
+// ------------------------------------------------------------------ when to store
 
 /// Decides, from plain numbers.
 #[derive(Default)]
 pub struct Plan {
     want: Option<Rgb>,
     since: f64,
-    shown: f64,
 }
 
 impl Plan {
     /// `still`: seconds since the mouse was last touched, None if that can't be known.
-    /// `playing`: the filter plays an effect, which must not be painted over.
-    pub fn next(&mut self, now: f64, want: Rgb, still: Option<f64>, playing: bool) -> Act {
-        match self.want.replace(want) {
-            Some(old) if old == want => {}
-            // whoever chose a new colour has shown it too; the first one may be from yesterday
-            old => (self.since, self.shown) = (now, if old.is_some() { now } else { f64::NEG_INFINITY }),
+    pub fn now(&mut self, now: f64, want: Rgb, still: Option<f64>) -> bool {
+        if self.want.replace(want) != Some(want) {
+            self.since = now;
         }
         let quiet = match still {
             Some(s) => s >= STILL,
             None => now - self.since >= BLIND,
         };
-        if quiet && now - self.since >= SETTLED {
-            return Act::Store;
-        }
-        let age = now - self.shown;
-        if !playing && (age >= REFRESH_LATEST || (age >= REFRESH && still.is_none_or(|s| s >= PAUSE))) {
-            self.shown = now;
-            return Act::Show;
-        }
-        Act::Wait
+        quiet && now - self.since >= SETTLED
     }
 }
 
@@ -209,28 +209,19 @@ fn work(ctx: &Ctx, wire: &mut dyn Wire, stop: &AtomicBool) -> bool {
     while !stop.load(Ordering::Relaxed) {
         let Some(want) = pending(ctx) else { return true };
         let still = hand.still();
-        let playing = effects::soft_wanted(&effects::load_light(ctx));
-        let act = plan.next(start.elapsed().as_secs_f64(), want, still, playing);
-        let done = match act {
-            Act::Wait => Ok(()),
-            Act::Show => hyperx::show(wire, want, 100, true, false),
-            Act::Store => hyperx::show(wire, want, 100, true, true),
-        };
         let mut wait = Duration::from_millis(200);
-        match done {
-            Ok(()) if act == Act::Store => {
-                stored(ctx, want);
-                println!("clickwell: stored #{} in the mouse", hex(want));
-            }
-            Ok(()) if act == Act::Show => failed = 0,
-            Ok(()) => {}
-            Err(e) => {
-                failed += 1;
-                if failed > 20 {
-                    eprintln!("clickwell: the colour isn't stored yet: {e}");
-                    return false;
+        if plan.now(start.elapsed().as_secs_f64(), want, still) {
+            match store(ctx, wire, want) {
+                Ok(()) => println!("clickwell: stored #{} in the mouse", hex(want)),
+                Err(e) => {
+                    failed += 1;
+                    let odd = e.kind() == std::io::ErrorKind::InvalidData;
+                    if failed >= if odd { REFUSED } else { 20 } {
+                        eprintln!("clickwell: the colour isn't stored yet: {e}");
+                        return false;
+                    }
+                    wait = Duration::from_secs(3);
                 }
-                wait = Duration::from_secs(3);
             }
         }
         std::thread::sleep(wait);

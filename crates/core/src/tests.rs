@@ -479,36 +479,138 @@ fn a_profiles_colour_stays_while_the_profile_is_on() {
 
 #[test]
 fn a_colour_is_stored_once_and_only_while_nobody_uses_the_mouse() {
-    use keep::{Act, Plan};
     let (red, blue) = ((255, 0, 0), (0, 0, 255));
     // seconds since the last touch, over time; the choice changes to blue at 4 s
-    let run = |still: &dyn Fn(f64) -> Option<f64>, playing: bool| {
-        let (mut p, mut out) = (Plan::default(), vec![]);
-        for i in 0..200 {
-            let t = f64::from(i) * 0.2;
-            let act = p.next(t, if t < 4.0 { red } else { blue }, still(t), playing);
-            if act != Act::Wait {
-                out.push((i, act));
-            }
-            if act == Act::Store {
-                break;
-            }
-        }
-        out
+    let run = |still: &dyn Fn(f64) -> Option<f64>| {
+        let mut p = keep::Plan::default();
+        (0..200).find(|i| {
+            let t = f64::from(*i) * 0.2;
+            p.now(t, if t < 4.0 { red } else { blue }, still(t))
+        })
     };
-    let last = |v: &[(i32, Act)]| *v.last().unwrap();
-    // moving all the time: never stored, shown again every 2 s
-    let out = run(&|_| Some(0.0), false);
-    assert!(out.iter().all(|x| x.1 == Act::Show) && (15..=21).contains(&out.len()), "{out:?}");
-    // still since 10 s: stored 3 s later, once
-    let out = run(&|t| Some((t - 10.0).max(0.0)), false);
-    assert_eq!((last(&out), out.iter().filter(|x| x.1 == Act::Store).count()), ((65, Act::Store), 1));
-    // still the whole time: the choice has to settle first
-    assert_eq!(last(&run(&|t| Some(t + 60.0), false)), (10, Act::Store));
-    // no way to know: 10 s after the last change
-    assert_eq!(last(&run(&|_| None, false)), (70, Act::Store));
-    // an effect is playing: it isn't painted over
-    assert_eq!(run(&|t| Some((t - 10.0).max(0.0)), true), [(65, Act::Store)]);
+    assert_eq!(run(&|_| Some(0.0)), None); // moving all the time
+    assert_eq!(run(&|t| Some((t - 10.0).max(0.0))), Some(65)); // still since 10 s: 3 s later
+    assert_eq!(run(&|t| Some(t + 60.0)), Some(10)); // still the whole time: the choice has to settle
+    assert_eq!(run(&|_| None), Some(70)); // no way to know: 10 s after the last change
+}
+
+/// A HyperX as far as storing goes: a settings block of its own, which commands can replace.
+struct FakeHaste {
+    settings: hyperx::Packet,
+    /// The block of settings that was sent but not yet committed.
+    sent: Option<hyperx::Packet>,
+    colour: Option<[u8; 3]>,
+    mode: u8,
+    reads: u8,
+    writes: usize,
+}
+
+impl FakeHaste {
+    fn new(settings: hyperx::Packet) -> Self {
+        FakeHaste { settings, sent: None, colour: None, mode: 0, reads: 0, writes: 0 }
+    }
+
+    /// Levels 600, 1000 and 2400 on, 200 off: nothing like NGENUITY's.
+    fn with_own_levels() -> Self {
+        let mut s = [0; 64];
+        (s[12], s[17]) = (0x77, 0b0111);
+        (s[20], s[22], s[24], s[26]) = (0x06, 0x0A, 0x1A, 0x02);
+        (s[33], s[47]) = (0x80, 0x31);
+        (s[62], s[63]) = (0xAA, 0x55);
+        Self::new(s)
+    }
+
+    fn transfer(&mut self, setup: sys::Setup, b: &mut hyperx::Packet) -> std::io::Result<usize> {
+        if setup == hyperx::REQUESTS.1 {
+            self.reads += 1;
+            *b = if self.mode == 0x56 && self.reads == 2 { self.settings } else { [0; 64] };
+            return Ok(64);
+        }
+        self.writes += 1;
+        match (b[0], b[1]) {
+            (4, 2) => {
+                if let Some(s) = self.sent.take() {
+                    self.settings = s;
+                }
+            }
+            (4, c) => (self.mode, self.reads) = (c, 0),
+            (0x80, _) if self.mode == 0x53 => self.colour = Some([b[1], b[2], b[3]]),
+            _ if self.mode == 0x57 => self.sent = Some(*b),
+            _ => {}
+        }
+        Ok(64)
+    }
+}
+
+#[test]
+fn storing_a_colour_leaves_the_mouses_own_settings_alone() {
+    // the sequence of the Python version puts NGENUITY's levels in their place
+    let f: Value = serde_json::from_str(include_str!("../tests/fixtures/hyperx.json")).unwrap();
+    let old = f["saves"][0]["ops"].as_array().unwrap().iter().map(|o| match o.as_str() {
+        None => Op::Get,
+        Some(h) => Op::Set(std::array::from_fn(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())),
+    });
+    let mut m = FakeHaste::with_own_levels();
+    let before = m.settings;
+    hyperx::run(&old.collect::<Vec<_>>(), |s, b| m.transfer(s, b)).unwrap();
+    assert_eq!((m.settings[17], m.settings[20], m.settings[22]), (0x0F, 4, 8));
+
+    let mut m = FakeHaste::with_own_levels();
+    hyperx::run(&hyperx::save_sequence((1, 2, 3)), |s, b| m.transfer(s, b)).unwrap();
+    assert_eq!(m.colour, Some([1, 2, 3]));
+    let mut want = before;
+    want[12] = 0xFC;
+    assert_eq!(m.settings, want);
+}
+
+#[test]
+fn an_odd_settings_block_stops_the_store_before_anything_is_written() {
+    let good = FakeHaste::with_own_levels().settings;
+    let with = |f: &dyn Fn(&mut hyperx::Packet)| {
+        let mut p = good;
+        f(&mut p);
+        p
+    };
+    let odd = [
+        [0; 64],
+        [0xFF; 64],
+        with(&|p| p[63] = 0),
+        with(&|p| (p[0], p[1], p[3], p[8]) = (4, 0x56, 1, 1)),
+        with(&|p| p[17] = 0),
+        with(&|p| p[17] = 0x80),
+        with(&|p| p[22] = 0),
+    ];
+    for s in odd {
+        let mut m = FakeHaste::new(s);
+        let e = hyperx::run(&hyperx::save_sequence((1, 2, 3)), |s, b| m.transfer(s, b)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!((m.settings, m.colour, m.writes), (s, None, 1)); // only the question was sent
+    }
+    // an answer that is cut short
+    let mut m = FakeHaste::with_own_levels();
+    let short = |s, b: &mut hyperx::Packet| m.transfer(s, b).map(|n| if b[17] == 7 { 8 } else { n });
+    assert!(hyperx::run(&hyperx::save_sequence((1, 2, 3)), short).is_err());
+    assert_eq!((m.settings, m.colour), (good, None));
+}
+
+/// Refuses every store the way a mouse with an odd settings block does.
+struct Refuses(u32);
+impl Wire for Refuses {
+    fn send(&mut self, _: &[Op]) -> std::io::Result<()> {
+        self.0 += 1;
+        Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "odd"))
+    }
+}
+
+#[test]
+fn a_refused_colour_stays_noted_and_says_why() {
+    let (_d, ctx, _) = temp(&[]);
+    keep::queue(&ctx, (1, 2, 3)).unwrap();
+    let mut w = Refuses(0);
+    assert!(!keep::store(&ctx, &mut w, (1, 2, 3)).unwrap_err().to_string().is_empty());
+    assert_eq!((w.0, keep::pending(&ctx), keep::problem(&ctx)), (1, Some((1, 2, 3)), Some("odd".into())));
+    keep::queue(&ctx, (4, 5, 6)).unwrap(); // a new choice is a new try
+    assert_eq!(keep::problem(&ctx), None);
 }
 
 #[test]

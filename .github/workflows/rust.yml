@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev xvfb dbus dbus-x11 \
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev xvfb xdotool dbus dbus-x11 \
             adwaita-icon-theme fonts-inter shared-mime-info librsvg2-common python3-evdev
       - run: rustup toolchain install stable --profile minimal -c clippy -c rustfmt && rustup default stable
       - uses: Swatinem/rust-cache@v2

@@ -22,8 +22,8 @@ impl Battery {
     fn new(name: String, percent: i64, status: &str, kind: &'static str, source: &'static str, id: String) -> Self {
         let level = match percent {
             _ if status == "Charging" => "charging",
-            ..=10 => "critical",
-            ..=20 => "low",
+            ..11 => "critical",
+            11..21 => "low",
             _ => "normal",
         };
         Battery { name, percent, status: status.into(), kind, source, id, level }

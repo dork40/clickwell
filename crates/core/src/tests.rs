@@ -1,0 +1,576 @@
+//! Behaviour that isn't a comparison with recorded Python output.
+
+use crate::backends::{Backend, Unsupported};
+use crate::ctx::Ctx;
+use crate::daemon::{self, Daemon};
+use crate::debounce::Rules;
+use crate::devices::ratbag::{Bus, RatbagMouse, Val};
+use crate::devices::{Device, Info, Light, merge};
+use crate::fakes::{self, FakeHost, FakeMouse, Log};
+use crate::filter::{Event, Logic};
+use crate::hyperx::{Op, Wire};
+use crate::profiles::Profiles;
+use crate::pyjson::{Map, dumps, dumps_pretty};
+use crate::settings::ALL;
+use crate::units::{Running, Service};
+use crate::*;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+fn temp(vars: &[(&str, &str)]) -> (tempfile::TempDir, Ctx, Arc<FakeHost>) {
+    let d = tempfile::tempdir().unwrap();
+    let (c, h) = fakes::ctx(d.path(), vars);
+    (d, c, h)
+}
+fn map(v: Value) -> Map {
+    v.as_object().unwrap().clone()
+}
+
+// ------------------------------------------------------------------ click filter
+
+const LEFT: u16 = 0x110;
+const MIDDLE: u16 = 0x112;
+const SIDE: u16 = 0x113;
+const SYN: Event = (0, 0, 0);
+
+fn logic(debounce_ms: i64, click_lock_ms: i64, remap: Value) -> Logic {
+    Logic::new(&Rules { debounce_ms, click_lock_ms, remap: map(remap) })
+}
+fn feed(l: &mut Logic, e: Event, t: f64) -> Vec<Event> {
+    let mut o = vec![];
+    l.feed(e, t, &mut o);
+    o
+}
+fn tick(l: &mut Logic, t: f64) -> Vec<Event> {
+    let mut o = vec![];
+    l.tick(t, &mut o);
+    o
+}
+
+#[test]
+fn movement_passes_untouched() {
+    let mut l = logic(50, 0, json!({}));
+    for e in [(2, 0, 5), (2, 8, -1), (4, 4, 0x90001), SYN] {
+        assert_eq!(feed(&mut l, e, 0.0), [e]);
+    }
+    assert_eq!(l.deadline(), None);
+}
+
+#[test]
+fn chatter_is_dropped_and_a_quick_release_arrives_late() {
+    let mut l = logic(20, 0, json!({}));
+    assert_eq!(feed(&mut l, (1, LEFT, 1), 0.0), [(1, LEFT, 1)]);
+    assert_eq!(feed(&mut l, (1, LEFT, 0), 0.005), []);
+    assert_eq!(l.deadline(), Some(0.02));
+    assert_eq!(tick(&mut l, 0.02), [(1, LEFT, 0), SYN]);
+}
+
+#[test]
+fn a_remapped_button_is_debounced_too() {
+    let mut l = logic(20, 0, json!({"BTN_SIDE": {"type": "button", "code": "BTN_MIDDLE"}}));
+    assert_eq!(feed(&mut l, (1, SIDE, 1), 0.0), [(1, MIDDLE, 1)]);
+    assert_eq!(feed(&mut l, (1, SIDE, 0), 0.01), []);
+    assert_eq!(tick(&mut l, 0.03), [(1, MIDDLE, 0), SYN]);
+}
+
+#[test]
+fn stopping_releases_everything_it_holds() {
+    let mut l = logic(0, 300, json!({"BTN_SIDE": {"type": "key", "keys": "ctrl+c"}}));
+    feed(&mut l, (1, SIDE, 1), 0.0);
+    feed(&mut l, (1, LEFT, 1), 0.0);
+    assert_eq!(feed(&mut l, (1, LEFT, 0), 1.0), []); // click-lock keeps it down
+    let mut out = vec![];
+    l.release(&mut out);
+    assert_eq!(out, [(1, 29, 0), (1, 46, 0), (1, LEFT, 0), SYN]);
+    out.clear();
+    l.release(&mut out);
+    assert_eq!(out, []);
+}
+
+#[test]
+fn a_macro_is_typed_in_its_own_time_without_holding_up_the_mouse() {
+    let mut l = logic(0, 0, json!({"BTN_SIDE": {"type": "macro", "text": "a{wait 100}b"}}));
+    assert_eq!(feed(&mut l, (1, SIDE, 1), 1.0), []);
+    assert_eq!(tick(&mut l, 1.0), [(1, 30, 1), SYN, (1, 30, 0), SYN]);
+    assert_eq!(feed(&mut l, (2, 0, 3), 1.01), [(2, 0, 3)]);
+    assert!((l.deadline().unwrap() - 1.108).abs() < 1e-9);
+    assert_eq!(tick(&mut l, 1.05), []);
+    assert_eq!(tick(&mut l, 1.2), [(1, 48, 1), SYN, (1, 48, 0), SYN]);
+    assert_eq!(l.deadline(), None);
+}
+
+#[test]
+fn lost_events_never_leave_a_button_down() {
+    for debounce in [0, 20] {
+        let mut l = logic(debounce, 0, json!({}));
+        feed(&mut l, (1, LEFT, 1), 0.0);
+        let mut out = vec![];
+        l.resync(LEFT, 0, 1.0, &mut out); // the release was in the part the kernel dropped
+        l.resync(SIDE, 0, 1.0, &mut out);
+        assert_eq!(out, [(1, LEFT, 0)]);
+    }
+}
+
+#[test]
+fn commands_are_started_once_per_press() {
+    let mut l = logic(0, 0, json!({"BTN_SIDE": {"type": "command", "cmd": "true"}}));
+    feed(&mut l, (1, SIDE, 1), 0.0);
+    feed(&mut l, (1, SIDE, 0), 0.1);
+    assert_eq!(l.commands, ["true"]);
+}
+
+/// Random bounces, remaps and click-lock: whatever comes in, once the mouse is at rest and
+/// click-lock is off, nothing stays pressed.
+#[test]
+fn no_sequence_leaves_a_button_stuck() {
+    let mut seed = 7u32;
+    let mut rnd = |n: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (seed >> 16) % n
+    };
+    for round in 0..300 {
+        let mut l = logic(i64::from(rnd(4)) * 15, 0, json!({"BTN_SIDE": {"type": "key", "keys": "ctrl+c"}}));
+        let (mut t, mut real, mut seen) = (0.0, HashMap::new(), HashMap::new());
+        let mut out = vec![];
+        for _ in 0..40 {
+            t += f64::from(rnd(30)) / 1000.0;
+            let b = [LEFT, MIDDLE, SIDE][rnd(3) as usize];
+            let v = 1 - real.get(&b).copied().unwrap_or(0);
+            real.insert(b, v);
+            l.tick(t, &mut out);
+            l.feed((1, b, v), t, &mut out);
+        }
+        for (b, _) in real.iter().filter(|x| *x.1 == 1) {
+            l.feed((1, *b, 0), t, &mut out);
+        }
+        for _ in 0..5 {
+            t += 0.1;
+            l.tick(t, &mut out);
+        }
+        for (ty, c, v) in out {
+            if ty == 1 {
+                seen.insert(c, v);
+            }
+        }
+        assert!(seen.values().all(|v| *v == 0), "round {round}: {seen:?}");
+    }
+}
+
+// ------------------------------------------------------------------ providers
+
+type Props = Arc<Mutex<HashMap<(String, String, String), Val>>>;
+
+#[derive(Clone, Default)]
+struct FakeBus {
+    props: Props,
+    log: Arc<Mutex<Vec<String>>>,
+}
+impl Bus for FakeBus {
+    fn get(&mut self, p: &str, i: &str, k: &str) -> Option<Val> {
+        self.props.lock().unwrap().get(&(p.into(), i.into(), k.into())).cloned()
+    }
+    fn set(&mut self, p: &str, i: &str, k: &str, v: Val) -> Res<()> {
+        self.log.lock().unwrap().push(format!("{p} {i}.{k} = {v:?}"));
+        Ok(())
+    }
+    fn call(&mut self, p: &str, _: &str, m: &str) -> Res<()> {
+        self.log.lock().unwrap().push(format!("{p} {m}()"));
+        Ok(())
+    }
+}
+
+fn ratbag() -> FakeBus {
+    use Val::*;
+    let b = FakeBus::default();
+    let t = |s: &str| Text(s.into());
+    let l = |v: &[&str]| List(v.iter().map(|s| Text(s.to_string())).collect());
+    let n = |v: &[u32]| List(v.iter().map(|u| U(*u)).collect());
+    let set = |p: &str, i: &str, k: &str, v: Val| {
+        b.props.lock().unwrap().insert((p.into(), i.into(), k.into()), v);
+    };
+    set("/d", "Device", "Name", t("Logitech G Pro"));
+    set("/d", "Device", "Model", t("usb:046d:c08b:0"));
+    set("/d", "Device", "Profiles", l(&["/p0", "/p1"]));
+    set("/p1", "Profile", "IsActive", Bool(true));
+    set("/p1", "Profile", "Leds", l(&["/l"]));
+    set("/l", "Led", "Modes", n(&[0, 1, 2, 3]));
+    set("/p1", "Profile", "Resolutions", l(&["/r0", "/r1"]));
+    set("/r1", "Resolution", "IsActive", Bool(true));
+    set("/r1", "Resolution", "Resolution", Struct(vec![U(1600), U(1600)]));
+    set("/r1", "Resolution", "Resolutions", n(&[400, 800, 1600]));
+    set("/p1", "Profile", "ReportRates", n(&[125, 500, 1000]));
+    set("/p1", "Profile", "ReportRate", U(1000));
+    set("/p1", "Profile", "Buttons", l(&["/b0", "/b1"]));
+    for (p, i, m) in [("/b0", 0, (1, 1)), ("/b1", 1, (3, 30))] {
+        set(p, "Button", "Index", U(i));
+        set(p, "Button", "Mapping", Struct(vec![U(m.0), U(m.1)]));
+    }
+    b
+}
+
+#[test]
+fn ratbag_reads_the_active_profile() {
+    let mut m = RatbagMouse::new(ratbag(), "/d");
+    let (c, i) = (m.info().caps, m.info().clone());
+    assert!(c.lighting && c.effects && c.dpi && c.rate && c.buttons);
+    assert_eq!((i.name.as_str(), i.id.as_str()), ("Logitech G Pro", "ratbag:usb:046d:c08b:0"));
+    assert_eq!(i.effects, ["Solid", "Colour cycle", "Breathing"]);
+    assert_eq!((m.dpi(), m.dpi_choices(), m.rate()), (Some(1600), vec![400, 800, 1600], Some(1000)));
+    assert_eq!(m.buttons(), [(0, "button:1".to_owned()), (1, "key:30".to_owned())]);
+}
+
+#[test]
+fn ratbag_writes_then_commits() {
+    let bus = ratbag();
+    let mut m = RatbagMouse::new(bus.clone(), "/d");
+    let mut said = |f: &mut dyn FnMut(&mut RatbagMouse<FakeBus>) -> Res<()>| {
+        bus.log.lock().unwrap().clear();
+        f(&mut m).unwrap();
+        bus.log.lock().unwrap().join("; ")
+    };
+    assert_eq!(
+        said(&mut |m| m.set_dpi(800)),
+        "/r1 Resolution.Resolution = Variant(Struct([U(800), U(800)])); /d Commit()"
+    );
+    assert_eq!(said(&mut |m| m.set_rate(500)), "/p1 Profile.ReportRate = U(500); /d Commit()");
+    assert_eq!(
+        said(&mut |m| m.set_button(1, "button:4")),
+        "/b1 Button.Mapping = Struct([U(1), Variant(U(4))]); /d Commit()"
+    );
+    let l = Light { rgb: (255, 0, 9), brightness: 50, effect: Some("Breathing".into()), on: true };
+    let want =
+        "/l Led.Mode = U(3); /l Led.Color = Struct([U(255), U(0), U(9)]); /l Led.Brightness = U(128); /d Commit()";
+    assert_eq!(said(&mut |m| m.set_light(&l, true)), want);
+    let off = Light { on: false, ..l };
+    assert_eq!(said(&mut |m| m.set_light(&off, true)), "/l Led.Mode = U(0); /d Commit()");
+    assert!(m.set_button(9, "none").is_err());
+}
+
+#[test]
+fn a_mouse_from_two_providers_is_listed_once() {
+    let dev = |name: &str, provider| -> Box<dyn Device> {
+        Box::new(FakeMouse::new(Info { name: name.into(), provider, ..Info::default() }, Log::default()))
+    };
+    let out = merge(vec![
+        vec![dev("HyperX Pulsefire Haste", "a")],
+        vec![dev("Logitech G403", "b"), dev("Logitech G403", "b")],
+        vec![
+            dev("HP, Inc HyperX Pulsefire Haste", "c"),
+            dev("Logitech G403 Gaming Mouse", "c"),
+            dev("Razer Viper", "c"),
+        ],
+    ]);
+    let p: Vec<_> = out.iter().map(|d| d.info().provider).collect();
+    assert_eq!(p, ["a", "b", "b", "c"]);
+}
+
+struct Tape(Arc<Mutex<Vec<usize>>>);
+impl Wire for Tape {
+    fn send(&mut self, ops: &[Op]) -> std::io::Result<()> {
+        self.0.lock().unwrap().push(ops.len());
+        Ok(())
+    }
+}
+
+#[test]
+fn hyperx_shows_with_three_packets_and_saves_with_the_long_sequence() {
+    let tape = Arc::new(Mutex::new(vec![]));
+    let mut m = devices::native::HyperXHaste::new(Box::new(Tape(tape.clone())), true);
+    m.set_light(&Light::default(), false).unwrap();
+    m.set_light(&Light::default(), true).unwrap();
+    assert_eq!(*tape.lock().unwrap(), [3, 208]);
+    assert!(m.info().native() && m.set_dpi(800).is_err());
+}
+
+#[test]
+fn a_software_effect_plays_about_8_frames_a_second_then_restores_the_colour() {
+    let light =
+        effects::with_defaults(&map(json!({"color": "00ff00", "brightness": 50, "soft_effect": "breathing"})));
+    let seen = Arc::new(Mutex::new(vec![]));
+    let s = seen.clone();
+    let p = effects::Player::start(
+        light,
+        Box::new(move |c| {
+            s.lock().unwrap().push(c);
+            Ok(())
+        }),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(1050));
+    drop(p);
+    let seen = seen.lock().unwrap();
+    assert!((5..=10).contains(&seen.len()), "{}", seen.len());
+    assert_eq!(seen.last(), Some(&(0, 128, 0)));
+}
+
+// ------------------------------------------------------------------ background service
+
+/// Remembers the "every mouse" settings it was given.
+struct Recorder(Arc<Mutex<Vec<Map>>>);
+impl Backend for Recorder {
+    fn name(&self) -> &'static str {
+        "test"
+    }
+    fn mice(&self, _: &Ctx) -> Vec<String> {
+        vec![]
+    }
+    fn apply(&self, _: &Ctx, state: &Map) -> Res<()> {
+        self.0.lock().unwrap().push(settings::merged(state, ALL));
+        Ok(())
+    }
+}
+
+fn haste(log: &Log) -> Box<dyn Device> {
+    Box::new(FakeMouse::haste(log.clone()))
+}
+
+#[test]
+fn profiles_follow_the_focused_app() {
+    let (_d, ctx, _) = temp(&[]);
+    settings::save(&ctx, &map(json!({"*": {"speed": 0.5}}))).unwrap();
+    let p = json!({"profiles": {"Slow": {"classes": ["krita"], "settings": {"speed": -0.5}}}, "manual": null});
+    Profiles::from_map(map(p)).save(&ctx).unwrap();
+    let seen = Arc::new(Mutex::new(vec![]));
+    let mut d = Daemon::new(&ctx, Box::new(Recorder(seen.clone())), Box::new(|| None));
+    d.reconsider(true);
+    for c in ["krita", "krita", "kitty"] {
+        d.on_focus(c.into());
+    }
+    let speeds: Vec<_> = seen.lock().unwrap().iter().map(|m| m["speed"].as_f64().unwrap()).collect();
+    assert_eq!(speeds, [0.5, -0.5, 0.5]);
+    d.toggle_gaming();
+    assert_eq!(d.active.as_deref(), Some("Gaming"));
+    assert_eq!(seen.lock().unwrap().last().unwrap()["accel"], "flat");
+    d.poll(); // our own write isn't news
+    assert_eq!(seen.lock().unwrap().len(), 4);
+}
+
+#[test]
+fn a_profile_dpi_goes_back_to_the_old_one() {
+    let (_d, ctx, _) = temp(&[]);
+    let p = json!({"profiles": {"G": {"classes": ["x"], "settings": {"dpi": 1600}}}, "manual": null});
+    Profiles::from_map(map(p)).save(&ctx).unwrap();
+    let log = Log::default();
+    let l = log.clone();
+    let find = Box::new(move || Some(Box::new(FakeMouse::gaming(l.clone())) as Box<dyn Device>));
+    let mut d = Daemon::new(&ctx, Box::new(Unsupported), find);
+    d.on_focus("x".into());
+    assert_eq!(Profiles::load(&ctx).0["base_dpi"], 800);
+    d.on_focus("y".into());
+    assert_eq!(log.take(), ["dpi 1600", "dpi 800"]);
+}
+
+#[test]
+fn the_colour_follows_the_power_profile() {
+    let (_d, ctx, _) = temp(&[]);
+    let file = ctx.root.join("sys/firmware/acpi/platform_profile");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "balanced\n").unwrap();
+    let light = |on: bool| {
+        let v = json!({"color": "ffffff", "power": {"enabled": on, "colors": {"quiet": "00ff00"}}});
+        settings::write_atomic(&effects::light_file(&ctx), &dumps(&v)).unwrap();
+    };
+    light(false);
+    let log = Log::default();
+    let l = log.clone();
+    let mut d = Daemon::new(&ctx, Box::new(Unsupported), Box::new(move || Some(haste(&l))));
+    d.poll();
+    assert_eq!(log.take(), Vec::<String>::new()); // off: the mouse isn't even looked for
+    light(true);
+    d.poll();
+    d.poll();
+    std::fs::write(&file, "low-power\n").unwrap();
+    d.poll();
+    power::push(&ctx, "turbo").unwrap();
+    d.poll();
+    power::push(&ctx, "auto").unwrap();
+    d.poll();
+    let save = |c: &str| format!("save #{c} 100% on");
+    assert_eq!(log.take(), [save("3584e4"), save("00ff00"), save("e01b24"), save("00ff00")]);
+}
+
+#[test]
+fn toggle_applies_itself_only_without_the_service() {
+    let (_d, ctx, host) = temp(&[("XDG_CURRENT_DESKTOP", "GNOME")]);
+    assert_eq!(daemon::toggle(&ctx, &daemon::profile_name(&ctx, "gaming")), Ok(true));
+    assert!(host.take().iter().any(|c| c.contains(&"accel-profile".into()) && c.contains(&"flat".into())));
+    host.reply(&format!("systemctl --user is-active {}", Service::Daemon.unit()), "active\n");
+    assert_eq!(daemon::toggle(&ctx, "Gaming"), Ok(false));
+    assert!(!host.take().iter().any(|c| c[0] == "gsettings"));
+    assert!(daemon::toggle(&ctx, "nope").is_err());
+}
+
+#[test]
+fn services_start_stop_and_never_run_beside_the_old_ones() {
+    let (_d, ctx, host) = temp(&[]);
+    let unit = Service::Filter.unit();
+    let file = ctx.conf.join("systemd/user").join(&unit);
+    units::apply_filter(&ctx, &map(json!({"*": {"speed": 0.1}})));
+    assert!(!file.exists()); // nothing to do: nothing is written
+    host.take();
+    units::apply_filter(&ctx, &map(json!({"*": {"debounce_ms": 12}})));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains(" --filter\n") && text.contains("WantedBy=graphical-session.target"));
+    assert_eq!(text.contains("Conflicts=clickwell-debounce.service"), trial());
+    let said: Vec<String> = host.take().iter().map(|c| c[2..].join(" ")).collect();
+    assert_eq!(said, ["daemon-reload".to_owned(), format!("enable {unit}"), format!("restart {unit}")]);
+    units::apply_filter(&ctx, &Map::new());
+    assert!(host.take().iter().any(|c| c[2..].join(" ") == format!("disable --now {unit}")));
+    host.reply("systemctl --user is-active clickwell.service", "active\n");
+    assert_eq!(units::running(&ctx, Service::Daemon), if trial() { Running::Old } else { Running::Ours });
+    let (_d, ctx, host) = temp(&[("CLICKWELL_NO_SERVICE", "1")]);
+    units::apply_filter(&ctx, &map(json!({"*": {"debounce_ms": 12}})));
+    assert_eq!(host.take(), Vec::<Vec<String>>::new());
+}
+
+// ------------------------------------------------------------------ files
+
+#[test]
+fn import_merges_per_mouse() {
+    let (d, ctx, _) = temp(&[]);
+    let put = |v: Value| settings::save(&ctx, &map(v)).unwrap();
+    put(json!({"*": {"speed": 0.2}, "a": {"debounce_ms": 9}}));
+    settings::write_atomic(&effects::light_file(&ctx), "{\"color\": \"010203\"}").unwrap();
+    let file = d.path().join("x.clickwell.json");
+    assert_eq!(transfer::export_file(&ctx, &file).unwrap(), ["lighting.json", "settings.json"]);
+    put(json!({"*": {"speed": -0.5, "natural": true}, "b": {"speed": 1}}));
+    transfer::import_files(&ctx, &transfer::load_file(&file).unwrap()).unwrap();
+    let want = json!({"*": {"speed": 0.2, "natural": true}, "b": {"speed": 1}, "a": {"debounce_ms": 9}});
+    assert_eq!(Value::Object(settings::load(&ctx)), want);
+}
+
+#[test]
+fn double_click_time_keeps_the_rest_of_the_file() {
+    let (_d, ctx, host) = temp(&[]);
+    let gtk3 = ctx.conf.join("gtk-3.0/settings.ini");
+    let old = "# my theme\n[Settings]\ngtk-theme-name=Adwaita\n\n[Other]\ngtk-double-click-time=1\n";
+    settings::write_atomic(&gtk3, old).unwrap();
+    assert_eq!(dblclick::get(&ctx, "Hyprland"), 400);
+    dblclick::set(&ctx, &Recorder(Arc::default()), 350).unwrap();
+    let new = std::fs::read_to_string(&gtk3).unwrap();
+    assert_eq!(new, old.replace("Adwaita\n", "Adwaita\ngtk-double-click-time=350\n"));
+    assert_eq!(std::fs::read_to_string(ctx.conf.join("kdeglobals")).unwrap(), "[KDE]\nDoubleClickInterval=350\n");
+    assert_eq!((dblclick::get(&ctx, "Hyprland"), dblclick::get(&ctx, "KDE Plasma")), (350, 350));
+    host.reply("gsettings get org.gnome.desktop.peripherals.mouse double-click", "uint32 420\n");
+    assert_eq!(dblclick::get(&ctx, "GNOME"), 420);
+}
+
+#[test]
+fn batteries_come_from_the_kernel_once() {
+    let (_d, ctx, _) = temp(&[]);
+    let dir = ctx.root.join("sys/class/power_supply");
+    let put = |name: &str, files: &[(&str, &str)]| {
+        std::fs::create_dir_all(dir.join(name)).unwrap();
+        files.iter().for_each(|(k, v)| std::fs::write(dir.join(name).join(k), format!("{v}\n")).unwrap());
+    };
+    put("BAT0", &[("scope", "System"), ("capacity", "50")]);
+    put("AC", &[("type", "Mains")]);
+    put(
+        "hidpp_battery_0",
+        &[("scope", "Device"), ("capacity", "8"), ("status", "Discharging"), ("model_name", "G305")],
+    );
+    put("hid-kb", &[("scope", "Device"), ("capacity_level", "High"), ("model_name", "K380 Keyboard")]);
+    let mut all = battery::from_sysfs(&dir);
+    assert_eq!(
+        all.iter().map(battery::Battery::line).collect::<Vec<_>>(),
+        ["K380 Keyboard: 85% (Unknown)", "G305: 8% (Discharging)"]
+    );
+    let up = |kind, model: &str, native: &str| battery::UpowerDevice {
+        path: format!("/dev/{model}"),
+        kind,
+        present: true,
+        model: model.into(),
+        native_path: native.into(),
+        percentage: 70.0,
+        state: 1,
+    };
+    all.extend(battery::from_upower(vec![
+        up(8, "Phone", ""),
+        up(5, "G305", "hidpp_battery_0"),
+        up(6, "MX Keys", ""),
+    ]));
+    let all = battery::unique(all);
+    let levels: Vec<_> = all.iter().map(|b| (b.name.as_str(), b.kind, b.level)).collect();
+    assert_eq!(
+        levels,
+        [("K380 Keyboard", "keyboard", "normal"), ("G305", "mouse", "critical"), ("MX Keys", "keyboard", "charging")]
+    );
+    assert_eq!(battery::matching(&all, "Logitech G305 Lightspeed").unwrap().name, "G305");
+    assert_eq!(battery::waybar(&all)["class"], "critical");
+}
+
+#[test]
+fn health_offers_fixes_through_pkexec_only() {
+    let d = tempfile::tempdir().unwrap();
+    let (ctx, _) = fakes::ctx_with(
+        d.path(),
+        &[("USER", "sam")],
+        FakeHost { installed: Some(vec!["pacman".into(), "pkexec".into()]), ..Default::default() },
+    );
+    let cs = health::checks(&ctx);
+    assert_eq!(cs.iter().map(|c| c.id).collect::<Vec<_>>(), ["udev", "uinput", "ratbagd", "openrgb", "backend"]);
+    let ratbag = cs.iter().find(|c| c.id == "ratbagd").unwrap();
+    assert_eq!(ratbag.command(), "/usr/bin/pacman -S --needed --noconfirm libratbag");
+    assert!(cs[0].command().contains("03f0") && cs[1].command().contains("usermod -aG input sam"));
+    let (text, code) = health::report(&cs);
+    assert!(text.contains("[MISSING] Input access") && code == 1);
+    assert!(health::first_run(&ctx, &cs) && !health::first_run(&ctx, &cs));
+
+    let (ctx, host) = fakes::ctx(d.path(), &[]);
+    assert_eq!(health::fix(&ctx, ratbag), Ok("libratbag (ratbagd): fixed".into()));
+    assert!(host.take().iter().all(|c| c[0] == "pkexec"));
+    assert!(health::fix(&ctx, &cs[4]).is_err());
+}
+
+/// The Python app reads and rewrites our files, and we its, without a byte changing.
+#[test]
+fn both_versions_share_their_files() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if !repo.join("clickwell/backends.py").exists() {
+        return; // the Python version is gone: the recorded fixtures still cover the format
+    }
+    let (d, ctx, _) = temp(&[]);
+    let state = map(json!({"*": {"speed": -0.35, "accel": "flat", "scroll": 1.0, "debounce_ms": 12},
+        "müll-maus": {"remap": {"BTN_SIDE": {"type": "macro", "text": "Hi \"you\"{enter}é"}}, "from_the_future": [1, 2.5, null]}}));
+    settings::save(&ctx, &state).unwrap();
+    let mut p = Profiles::load(&ctx);
+    p.add("Zeichnen", json!({"speed": -0.2, "dpi": 800}));
+    p.set_classes("Zeichnen", ["krita", " Krita ", "gimp"]);
+    p.toggle("Gaming");
+    p.save(&ctx).unwrap();
+    let light = map(json!({"color": "ff8800", "brightness": 60, "effect": "solid", "soft_effect": "rainbow"}));
+    settings::write_atomic(&effects::light_file(&ctx), &dumps(&Value::Object(light.clone()))).unwrap();
+    let files = ["settings.json", "profiles.json", "lighting.json"];
+    let read = |c: &Ctx| files.map(|f| std::fs::read_to_string(c.dir().join(f)).unwrap());
+    let ours = read(&ctx);
+    let code = "
+import json, sys
+from clickwell import backends, profiles, effects, transfer
+st = backends.load_state(); backends.save_state(st)
+profiles.save(profiles.load())
+l = json.loads(effects.LIGHT_FILE.read_text()); backends.write_atomic(effects.LIGHT_FILE, json.dumps(l))
+transfer.export_file(sys.argv[1], 'x')
+print(st['müll-maus']['remap']['BTN_SIDE']['text'], profiles.match(profiles.load(), 'KRITA'), l['color'])";
+    let file = d.path().join("python.clickwell.json");
+    let run = std::process::Command::new("/usr/bin/python3")
+        .args(["-B", "-c", code])
+        .arg(&file)
+        .env_clear()
+        .envs([("PYTHONPATH", repo.as_os_str()), ("HOME", d.path().as_os_str()), ("PYTHONUTF8", "1".as_ref())])
+        .output();
+    let out = match run {
+        Ok(o) => o,
+        Err(_) if std::env::var_os("CI").is_none() => return, // no Python here
+        Err(e) => panic!("{e}"),
+    };
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "Hi \"you\"{enter}é Zeichnen ff8800\n");
+    assert_eq!(read(&ctx), ours);
+    // its export is byte for byte ours, and imports into an empty folder unchanged
+    let theirs = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(theirs, dumps_pretty(&transfer::export_data(&ctx)).replace(VERSION, "x"));
+    let (_d2, fresh, _) = temp(&[]);
+    transfer::import_files(&fresh, &transfer::load_file(&file).unwrap()).unwrap();
+    assert_eq!(settings::load(&fresh), state);
+}

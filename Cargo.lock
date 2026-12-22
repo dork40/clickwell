@@ -104,7 +104,10 @@ name = "clickwell-cli"
 version = "2.0.0-alpha.1"
 dependencies = [
  "clickwell-core",
+ "futures-lite",
  "serde_json",
+ "tempfile",
+ "zbus",
 ]
 
 [[package]]

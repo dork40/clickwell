@@ -101,8 +101,10 @@ pub struct SystemBus {
 }
 
 impl SystemBus {
-    pub fn connect() -> zbus::Result<Self> {
-        let b = zbus::connection::Builder::system().method_timeout(Duration::from_secs(5));
+    /// The system bus, or another address in tests.
+    pub fn connect(address: Option<&str>) -> zbus::Result<Self> {
+        use zbus::connection::Builder;
+        let b = address.map_or_else(Builder::system, Builder::address).method_timeout(Duration::from_secs(5));
         Ok(SystemBus { conn: zbus::block_on(b.build())?, cache: HashMap::new() })
     }
 
@@ -338,7 +340,7 @@ pub fn button_actions() -> Vec<(String, String)> {
 /// ratbagd's mice, or a hint why there are none. No ratbagd is not an error.
 pub fn probe() -> (Vec<Box<dyn Device>>, Option<String>) {
     let missing = "Install libratbag (ratbagd) for DPI, polling rate and button settings.";
-    let mut bus = match SystemBus::connect() {
+    let mut bus = match SystemBus::connect(None) {
         Ok(b) => b,
         Err(e) => return (vec![], Some(format!("libratbag unavailable ({e})"))),
     };

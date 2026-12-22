@@ -300,19 +300,23 @@ fn ensure_server(ctx: &Ctx) -> Option<Client> {
         return Some(c);
     }
     let cmd = crate::ctx::wrap(&["openrgb", "--server", "--noautoconnect"], ctx.flatpak);
-    let mut server = SERVER.lock().ok()?;
-    if server.is_none() {
-        let mut p = Command::new(&cmd[0]);
-        let p = p.args(&cmd[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        *server = Some(p.spawn().ok()?);
-    }
+    {
+        let mut server = SERVER.lock().ok()?;
+        if server.is_none() {
+            let mut p = Command::new(&cmd[0]);
+            let p = p.args(&cmd[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            *server = Some(p.spawn().ok()?);
+        }
+    } // not held while waiting, so quitting can stop the server meanwhile
     let end = Instant::now() + Duration::from_secs(20);
     while Instant::now() < end {
         std::thread::sleep(Duration::from_millis(500));
-        if server.as_mut().is_some_and(|c| !matches!(c.try_wait(), Ok(None))) {
-            *server = None;
+        let mut server = SERVER.lock().ok()?;
+        if !matches!(server.as_mut().map(Child::try_wait), Some(Ok(None))) {
+            *server = None; // it ended, or we are quitting
             return None;
         }
+        drop(server);
         let Ok(mut c) = connect() else { continue };
         // it answers before it has found everything: wait until the number settles
         let (mut last, mut stable) = (u32::MAX, 0);

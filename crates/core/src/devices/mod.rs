@@ -19,7 +19,7 @@ pub struct Caps {
     pub buttons: bool,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Info {
     pub provider: &'static str,
     pub name: String,

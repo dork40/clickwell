@@ -8,6 +8,7 @@ out=${1:-target/ui}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 exe=$(cargo test -j3 -p clickwell-app --test window --no-run 2>&1 | sed -n 's/.*(\(target.*\))$/\1/p')
+[ -n "$exe" ] || { echo "the test didn't compile"; exit 1; }
 exe=$PWD/$exe
 
 tmp=$(mktemp -d)

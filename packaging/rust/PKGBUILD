@@ -8,7 +8,7 @@ arch=('x86_64' 'aarch64')
 url="https://github.com/dork40/clickwell"
 license=('MIT')
 depends=('gtk4>=1:4.14' 'libadwaita>=1:1.5' 'gdk-pixbuf2' 'glib2' 'glibc' 'gcc-libs' 'cairo' 'pango' 'graphene' 'hicolor-icon-theme')
-makedepends=('cargo' 'git')
+makedepends=('cargo' 'git' 'glib2-devel')
 checkdepends=('dbus')
 optdepends=('libratbag: DPI, report rate, buttons and LEDs on many gaming mice'
             'openrgb: light on many more mice')

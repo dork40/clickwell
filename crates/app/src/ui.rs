@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 type Ask<T> = Arc<dyn Fn(&Ctx) -> T + Send + Sync>;
+type Detect = dyn Fn(&Ctx, bool) -> Found + Send + Sync;
 type Found = (Vec<Box<dyn Device>>, Vec<String>);
 
 /// Everything outside the window. The real one, or a made-up one for tests and pictures.
@@ -28,7 +29,8 @@ type Found = (Vec<Box<dyn Device>>, Vec<String>);
 pub struct World {
     pub ctx: Ctx,
     pub backend: Arc<dyn Backend>,
-    pub detect: Ask<Found>,
+    /// With true also through OpenRGB, whose server can take many seconds to start.
+    pub detect: Arc<Detect>,
     pub batteries: Ask<Vec<Battery>>,
     pub checks: Ask<Vec<Check>>,
     pub readable_mice: Arc<dyn Fn() -> Vec<(PathBuf, String)> + Send + Sync>,
@@ -42,7 +44,7 @@ impl World {
         World {
             backend: backends::detect(&ctx).into(),
             ctx,
-            detect: Arc::new(|c| devices::detect(c, true)),
+            detect: Arc::new(devices::detect),
             batteries: Arc::new(battery::levels),
             checks: Arc::new(health::checks),
             readable_mice: Arc::new(polling::mice),
@@ -154,6 +156,7 @@ pub struct Ui {
     listeners: RefCell<Vec<Listener>>,
     desk: Worker,
     usb: Worker,
+    slow: Worker,
     commit: Later,
     show: Later,
     save: Later,
@@ -181,6 +184,7 @@ impl Ui {
             listeners: RefCell::default(),
             desk: Worker::new(),
             usb: Worker::new(),
+            slow: Worker::new(),
             commit: Later::default(),
             show: Later::default(),
             save: Later::default(),
@@ -385,18 +389,32 @@ impl Ui {
             ui.tell(News::Settings);
             ui.describe();
         });
+        // the mouse that answers at once is shown at once; OpenRGB may add more later
+        self.detect(&self.usb, false);
+        self.detect(&self.slow, true);
+    }
+
+    fn detect(self: &Rc<Self>, on: &Worker, all: bool) {
         let (ctx, detect) = (self.ctx().clone(), self.world.detect.clone());
         let ask = move || {
-            let (devs, hints) = detect(&ctx);
+            let (devs, hints) = detect(&ctx, all);
             let own = |d: Box<dyn Device>| Hardware { info: d.info().clone(), dev: Arc::new(Mutex::new(d)) };
             (devs.into_iter().map(own).collect::<Vec<_>>(), hints)
         };
-        self.run(&self.usb, ask, |ui, (devs, hints)| {
+        self.run(on, ask, move |ui, (devs, hints)| {
+            if !all && devs.is_empty() {
+                return; // nothing to show yet
+            }
+            let ids = |l: &[Hardware]| l.iter().map(|h| h.info.clone()).collect::<Vec<_>>();
+            let same = ui.looked.get() && ids(&devs) == ids(&ui.hardware.borrow());
+            ui.hints.replace(hints);
+            ui.looked.set(true);
+            if same && all {
+                return; // the controls in use stay as they are
+            }
             let old = ui.hw.borrow().as_ref().map(|h| h.info.id.clone());
             let again = devs.iter().find(|h| Some(&h.info.id) == old.as_ref()).or(devs.first()).cloned();
             ui.hardware.replace(devs);
-            ui.hints.replace(hints);
-            ui.looked.set(true);
             ui.pick_hardware(again);
         });
     }

@@ -148,7 +148,7 @@ impl Scene {
 
         let log = Log::default();
         let l = log.clone();
-        let detect = move |_: &Ctx| -> (Vec<Box<dyn Device>>, Vec<String>) {
+        let detect = move |_: &Ctx, _: bool| -> (Vec<Box<dyn Device>>, Vec<String>) {
             let mut info = FakeMouse::haste(l.clone()).info().clone();
             let one: Box<dyn Device> = match kind {
                 Kind::NoMouse => return (vec![], vec![]),

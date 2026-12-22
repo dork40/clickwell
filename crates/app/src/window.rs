@@ -21,6 +21,10 @@ pub const PAGES: [(&str, &str); 6] = [
 ];
 
 fn style(display: &gdk::Display) {
+    // battery icons that some icon themes lack
+    if gio::resources_register_include!("icons.gresource").is_ok() {
+        gtk::IconTheme::for_display(display).add_resource_path("/clickwell/icons");
+    }
     // above the user's own theme file, which would otherwise repaint half of the window
     let top = gtk::STYLE_PROVIDER_PRIORITY_USER + 1;
     let css = gtk::CssProvider::new();

@@ -1,0 +1,161 @@
+//! HyperX Pulsefire Haste (USB 03f0:0f8f) lighting. Protocol: docs/hyperx-protocol.md.
+//!
+//! Every command is a 64-byte feature report sent as a control transfer to interface 3, which
+//! has no hidraw node, so it goes through /dev/bus/usb. *Direct* frames show at once but fade
+//! after a few seconds; the *save* sequence, replayed exactly as NGENUITY sends it, stores the
+//! colour in the mouse.
+
+use crate::Rgb;
+use crate::sys::{self, Setup};
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+const VENDOR: u32 = 0x03F0;
+const PRODUCT: u32 = 0x0F8F;
+const PACKET: usize = 64;
+const SET_REPORT: Setup = (0x21, 0x09, 0x0300, 3);
+const GET_REPORT: Setup = (0xA1, 0x01, 0x0300, 3);
+
+pub type Packet = [u8; PACKET];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Op {
+    Set(Packet),
+    /// Read the mouse's answer; the save sequence needs these between writes.
+    Get,
+}
+
+fn pad(head: &[u8]) -> Packet {
+    let mut p = [0; PACKET];
+    p[..head.len()].copy_from_slice(head);
+    p
+}
+
+/// `head`, zeros, `tail`.
+fn ends(head: &[u8], tail: &[u8]) -> Packet {
+    let mut p = pad(head);
+    p[PACKET - tail.len()..].copy_from_slice(tail);
+    p
+}
+
+/// Apply 0-100 % brightness.
+pub fn scale(rgb: Rgb, brightness: i64) -> Rgb {
+    let b = brightness.clamp(0, 100) as f64;
+    let f = |c: u8| (f64::from(c) * b / 100.0).round_ties_even() as u8;
+    (f(rgb.0), f(rgb.1), f(rgb.2))
+}
+
+/// The three packets that show a colour right now.
+pub fn frame(rgb: Rgb, brightness: i64, on: bool) -> [Packet; 3] {
+    let (r, g, b) = if on { scale(rgb, brightness) } else { (0, 0, 0) };
+    [pad(&[0x04, 0xF2, 0, 0, 0, 0, 0, 0, 2]), pad(&[0x81, r, g, b, 0, 0, 0, 0, 2]), pad(&[])]
+}
+
+/// The settings block NGENUITY writes during a save, up to its last non-zero byte.
+const SETTINGS: [u8; 46] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFC, 0, 0, 0, 0, 0x0F, 0, 0, 0x04, 0, 0x08, 0, 0x11, 0, 0x23, 0, 0, 0, 0, 0,
+    0xFF, 0, 0, 0, 0, 0, 0xFF, 0, 0xFF, 0xFF, 0, 0, 0, 0xFF,
+];
+
+/// NGENUITY's "Save to Mouse". Only the colour differs between two captured saves.
+pub fn save_sequence((r, g, b): Rgb) -> Vec<Op> {
+    use Op::{Get, Set};
+    const END: [u8; 2] = [0xAA, 0x55];
+    let cmd = |c: u8, n: u8| Set(pad(&[0x04, c, 0, 0, 0, 0, 0, 0, n]));
+    let commit = || Set(ends(&[0x04, 0x02], &END));
+    let mut second = [0; 36];
+    second[32..].copy_from_slice(&[0x80, r, g, b]);
+    let mut one = [0; 13];
+    one[12] = 1;
+
+    let mut ops = vec![cmd(0x56, 1), Get, Get, cmd(0x57, 1), Get];
+    ops.extend([Set(ends(&SETTINGS, &END)), commit(), Get, cmd(0x55, 1), Get]);
+    ops.extend([Set(ends(&one, &END)), commit(), Get, cmd(0x53, 0xB4), Get]);
+    for _ in 0..60 {
+        ops.extend([Set(pad(&[0x80, r, g, b])), Set(pad(&second)), Set(pad(&[]))]);
+    }
+    ops.extend([commit(), Get, cmd(0x23, 1), Get]);
+    ops.extend([Set(ends(&[0x08], &[0x23, 0x00, 0x78, 0xAA, 0x55])), cmd(0x21, 1), Get, Set(pad(&[]))]);
+    ops.extend([Set(ends(&[], &END)), commit(), Get, cmd(0x25, 7), Get]);
+    ops
+}
+
+/// "ff8800" or "#ff8800".
+pub fn parse_hex(s: &str) -> Option<Rgb> {
+    let s = s.trim().trim_start_matches('#');
+    if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = u32::from_str_radix(s, 16).ok()?;
+    Some(((n >> 16) as u8, (n >> 8) as u8, n as u8))
+}
+
+pub fn hex((r, g, b): Rgb) -> String {
+    format!("{r:02x}{g:02x}{b:02x}")
+}
+
+/// The USB node of the first supported mouse; `root` is normally `/`.
+pub fn find_device(root: &Path) -> Option<PathBuf> {
+    let dir = root.join("sys/bus/usb/devices");
+    let mut names: Vec<_> = std::fs::read_dir(dir).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
+    names.sort();
+    names.iter().find_map(|d| {
+        let read = |f: &str, radix| u32::from_str_radix(std::fs::read_to_string(d.join(f)).ok()?.trim(), radix).ok();
+        if (read("idVendor", 16)?, read("idProduct", 16)?) != (VENDOR, PRODUCT) {
+            return None;
+        }
+        Some(format!("/dev/bus/usb/{:03}/{:03}", read("busnum", 10)?, read("devnum", 10)?).into())
+    })
+}
+
+/// Where packets go: the real mouse, or a recorder in tests.
+pub trait Wire: Send {
+    fn send(&mut self, ops: &[Op]) -> io::Result<()>;
+}
+
+/// The real mouse, looked up for each sequence: its node changes when it is plugged in again.
+pub struct Usb {
+    pub root: PathBuf,
+}
+
+/// One sequence at a time: a live frame must never land inside a save.
+static BUSY: Mutex<()> = Mutex::new(());
+
+impl Wire for Usb {
+    fn send(&mut self, ops: &[Op]) -> io::Result<()> {
+        let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+        let gone = || io::Error::new(io::ErrorKind::NotFound, "HyperX Pulsefire Haste not connected");
+        let path = find_device(&self.root).ok_or_else(gone)?;
+        let dev = File::options().read(true).write(true).open(path)?;
+        let pause = ops.contains(&Op::Get); // the save routine needs a moment between packets
+        for op in ops {
+            let (setup, mut buf) = match op {
+                Op::Set(p) => (SET_REPORT, *p),
+                Op::Get => (GET_REPORT, [0; PACKET]),
+            };
+            let n = sys::usb_control(&dev, setup, &mut buf)?;
+            if *op != Op::Get && n != PACKET {
+                return Err(io::Error::other(format!("short write {n}/{PACKET}")));
+            }
+            if pause {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Show a colour now; `save` keeps it in the mouse instead.
+pub fn show(wire: &mut dyn Wire, rgb: Rgb, brightness: i64, on: bool, save: bool) -> io::Result<()> {
+    if save {
+        wire.send(&save_sequence(if on { scale(rgb, brightness) } else { (0, 0, 0) }))
+    } else {
+        wire.send(&frame(rgb, brightness, on).map(Op::Set))
+    }
+}
+
+#[cfg(test)]
+pub(crate) const REQUESTS: (Setup, Setup) = (SET_REPORT, GET_REPORT);

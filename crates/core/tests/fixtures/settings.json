@@ -1,0 +1,745 @@
+[
+ {
+  "state": {},
+  "file": "{}",
+  "compact": "{}",
+  "merged": {
+   "*": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {}
+  },
+  "file": "{\n  \"*\": {}\n}",
+  "compact": "{\"*\": {}}",
+  "merged": {
+   "*": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": -0.3,
+    "accel": "flat"
+   },
+   "cool-mouse": {
+    "speed": 0.5,
+    "natural": true,
+    "debounce_ms": 20
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": -0.3,\n    \"accel\": \"flat\"\n  },\n  \"cool-mouse\": {\n    \"speed\": 0.5,\n    \"natural\": true,\n    \"debounce_ms\": 20\n  }\n}",
+  "compact": "{\"*\": {\"speed\": -0.3, \"accel\": \"flat\"}, \"cool-mouse\": {\"speed\": 0.5, \"natural\": true, \"debounce_ms\": 20}}",
+  "merged": {
+   "*": {
+    "speed": -0.3,
+    "accel": "flat",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 0.5,
+    "accel": "flat",
+    "natural": true,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0,
+    "debounce_ms": 20
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": -0.3,
+    "accel": "flat",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": -0.3,
+    "accel": "flat",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": -0.3,
+    "accel": "flat",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": 9,
+    "accel": "adaptive",
+    "natural": 1,
+    "left_handed": true,
+    "middle_emu": true,
+    "scroll": 0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": -7,
+    "scroll": 99
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": 9,\n    \"accel\": \"adaptive\",\n    \"natural\": 1,\n    \"left_handed\": true,\n    \"middle_emu\": true,\n    \"scroll\": 0\n  },\n  \"Maus \\u00fc \\\"x\\\"\": {\n    \"speed\": -7,\n    \"scroll\": 99\n  }\n}",
+  "compact": "{\"*\": {\"speed\": 9, \"accel\": \"adaptive\", \"natural\": 1, \"left_handed\": true, \"middle_emu\": true, \"scroll\": 0}, \"Maus \\u00fc \\\"x\\\"\": {\"speed\": -7, \"scroll\": 99}}",
+  "merged": {
+   "*": {
+    "speed": 9,
+    "accel": "adaptive",
+    "natural": 1,
+    "left_handed": true,
+    "middle_emu": true,
+    "scroll": 0
+   },
+   "cool-mouse": {
+    "speed": 9,
+    "accel": "adaptive",
+    "natural": 1,
+    "left_handed": true,
+    "middle_emu": true,
+    "scroll": 0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": -7,
+    "accel": "adaptive",
+    "natural": 1,
+    "left_handed": true,
+    "middle_emu": true,
+    "scroll": 99
+   },
+   "a b": {
+    "speed": 9,
+    "accel": "adaptive",
+    "natural": 1,
+    "left_handed": true,
+    "middle_emu": true,
+    "scroll": 0
+   },
+   "other": {
+    "speed": 9,
+    "accel": "adaptive",
+    "natural": 1,
+    "left_handed": true,
+    "middle_emu": true,
+    "scroll": 0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": 0.123456789,
+    "scroll": 1.005
+   },
+   "a b": {
+    "speed": 1e-05,
+    "accel": "flat",
+    "scroll": 2.675,
+    "left_handed": true,
+    "future_key": {
+     "kept": [
+      1,
+      2.0
+     ]
+    }
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": 0.123456789,\n    \"scroll\": 1.005\n  },\n  \"a b\": {\n    \"speed\": 1e-05,\n    \"accel\": \"flat\",\n    \"scroll\": 2.675,\n    \"left_handed\": true,\n    \"future_key\": {\n      \"kept\": [\n        1,\n        2.0\n      ]\n    }\n  }\n}",
+  "compact": "{\"*\": {\"speed\": 0.123456789, \"scroll\": 1.005}, \"a b\": {\"speed\": 1e-05, \"accel\": \"flat\", \"scroll\": 2.675, \"left_handed\": true, \"future_key\": {\"kept\": [1, 2.0]}}}",
+  "merged": {
+   "*": {
+    "speed": 0.123456789,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.005
+   },
+   "cool-mouse": {
+    "speed": 0.123456789,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.005
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 0.123456789,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.005
+   },
+   "a b": {
+    "speed": 1e-05,
+    "accel": "flat",
+    "natural": false,
+    "left_handed": true,
+    "middle_emu": false,
+    "scroll": 2.675,
+    "future_key": {
+     "kept": [
+      1,
+      2.0
+     ]
+    }
+   },
+   "other": {
+    "speed": 0.123456789,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.005
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": 0.0
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": 0.0\n  }\n}",
+  "compact": "{\"*\": {\"speed\": 0.0}}",
+  "merged": {
+   "*": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": 1.0
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": 1.0\n  }\n}",
+  "compact": "{\"*\": {\"speed\": 1.0}}",
+  "merged": {
+   "*": {
+    "speed": 1.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 1.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 1.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": 1.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": 1.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": -0.05
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": -0.05\n  }\n}",
+  "compact": "{\"*\": {\"speed\": -0.05}}",
+  "merged": {
+   "*": {
+    "speed": -0.05,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": -0.05,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": -0.05,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": -0.05,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": -0.05,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": 0.30000000000000004
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": 0.30000000000000004\n  }\n}",
+  "compact": "{\"*\": {\"speed\": 0.30000000000000004}}",
+  "merged": {
+   "*": {
+    "speed": 0.30000000000000004,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 0.30000000000000004,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 0.30000000000000004,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": 0.30000000000000004,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": 0.30000000000000004,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": 1e-05
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": 1e-05\n  }\n}",
+  "compact": "{\"*\": {\"speed\": 1e-05}}",
+  "merged": {
+   "*": {
+    "speed": 1e-05,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 1e-05,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 1e-05,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": 1e-05,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": 1e-05,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": 1.5e-07
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": 1.5e-07\n  }\n}",
+  "compact": "{\"*\": {\"speed\": 1.5e-07}}",
+  "merged": {
+   "*": {
+    "speed": 1.5e-07,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 1.5e-07,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 1.5e-07,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": 1.5e-07,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": 1.5e-07,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": 1e+16
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": 1e+16\n  }\n}",
+  "compact": "{\"*\": {\"speed\": 1e+16}}",
+  "merged": {
+   "*": {
+    "speed": 1e+16,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 1e+16,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 1e+16,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": 1e+16,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": 1e+16,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": 123456789.125
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": 123456789.125\n  }\n}",
+  "compact": "{\"*\": {\"speed\": 123456789.125}}",
+  "merged": {
+   "*": {
+    "speed": 123456789.125,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 123456789.125,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 123456789.125,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": 123456789.125,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": 123456789.125,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ },
+ {
+  "state": {
+   "*": {
+    "speed": 3
+   }
+  },
+  "file": "{\n  \"*\": {\n    \"speed\": 3\n  }\n}",
+  "compact": "{\"*\": {\"speed\": 3}}",
+  "merged": {
+   "*": {
+    "speed": 3,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "cool-mouse": {
+    "speed": 3,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "Maus \u00fc \"x\"": {
+    "speed": 3,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "a b": {
+    "speed": 3,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "other": {
+    "speed": 3,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   }
+  }
+ }
+]

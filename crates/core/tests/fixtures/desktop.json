@@ -1,0 +1,2707 @@
+{
+ "text": [
+  {
+   "state": {},
+   "names": [
+    "cool-mouse",
+    "Maus \u00fc \"x\"",
+    "a b",
+    "other"
+   ],
+   "lua": "-- written by Clickwell (mouse settings). Edit in the app, not here.\nhl.config({ input = { sensitivity = 0.0, accel_profile = \"adaptive\", natural_scroll = false, left_handed = false, scroll_factor = 1.0 } })\n",
+   "conf": "# written by Clickwell (mouse settings). Edit in the app, not here.\ninput {\n    sensitivity = 0.0\n    accel_profile = \"adaptive\"\n    natural_scroll = false\n    left_handed = false\n    scroll_factor = 1.0\n}\n",
+   "sway": [
+    "input type:pointer pointer_accel 0.000",
+    "input type:pointer accel_profile adaptive",
+    "input type:pointer natural_scroll disabled",
+    "input type:pointer left_handed disabled",
+    "input type:pointer middle_emulation disabled",
+    "input type:pointer scroll_factor 1.00"
+   ],
+   "gnome": {
+    "*": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "cool-mouse": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "Maus \u00fc \"x\"": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "a b": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "other": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ]
+   },
+   "kde": {
+    "*": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "cool-mouse": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "Maus \u00fc \"x\"": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "a b": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "other": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    }
+   },
+   "x11": {
+    "*": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "cool-mouse": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "Maus \u00fc \"x\"": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "a b": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "other": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "state": {
+    "*": {}
+   },
+   "names": [
+    "cool-mouse",
+    "Maus \u00fc \"x\"",
+    "a b",
+    "other"
+   ],
+   "lua": "-- written by Clickwell (mouse settings). Edit in the app, not here.\nhl.config({ input = { sensitivity = 0.0, accel_profile = \"adaptive\", natural_scroll = false, left_handed = false, scroll_factor = 1.0 } })\n",
+   "conf": "# written by Clickwell (mouse settings). Edit in the app, not here.\ninput {\n    sensitivity = 0.0\n    accel_profile = \"adaptive\"\n    natural_scroll = false\n    left_handed = false\n    scroll_factor = 1.0\n}\n",
+   "sway": [
+    "input type:pointer pointer_accel 0.000",
+    "input type:pointer accel_profile adaptive",
+    "input type:pointer natural_scroll disabled",
+    "input type:pointer left_handed disabled",
+    "input type:pointer middle_emulation disabled",
+    "input type:pointer scroll_factor 1.00"
+   ],
+   "gnome": {
+    "*": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "cool-mouse": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "Maus \u00fc \"x\"": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "a b": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "other": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ]
+   },
+   "kde": {
+    "*": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "cool-mouse": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "Maus \u00fc \"x\"": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "a b": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "other": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    }
+   },
+   "x11": {
+    "*": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "cool-mouse": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "Maus \u00fc \"x\"": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "a b": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "other": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "state": {
+    "*": {
+     "speed": -0.3,
+     "accel": "flat"
+    },
+    "cool-mouse": {
+     "speed": 0.5,
+     "natural": true,
+     "debounce_ms": 20
+    }
+   },
+   "names": [
+    "cool-mouse",
+    "Maus \u00fc \"x\"",
+    "a b",
+    "other"
+   ],
+   "lua": "-- written by Clickwell (mouse settings). Edit in the app, not here.\nhl.config({ input = { sensitivity = -0.3, accel_profile = \"flat\", natural_scroll = false, left_handed = false, scroll_factor = 1.0 } })\nhl.device({ name = \"cool-mouse\", sensitivity = 0.5, accel_profile = \"flat\", natural_scroll = true, left_handed = false, middle_button_emulation = false, scroll_factor = 1.0 })\n",
+   "conf": "# written by Clickwell (mouse settings). Edit in the app, not here.\ninput {\n    sensitivity = -0.3\n    accel_profile = \"flat\"\n    natural_scroll = false\n    left_handed = false\n    scroll_factor = 1.0\n}\ndevice {\n    name = cool-mouse\n    sensitivity = 0.5\n    accel_profile = \"flat\"\n    natural_scroll = true\n    left_handed = false\n    middle_button_emulation = false\n    scroll_factor = 1.0\n}\n",
+   "sway": [
+    "input type:pointer pointer_accel -0.300",
+    "input type:pointer accel_profile flat",
+    "input type:pointer natural_scroll disabled",
+    "input type:pointer left_handed disabled",
+    "input type:pointer middle_emulation disabled",
+    "input type:pointer scroll_factor 1.00",
+    "input \"cool-mouse\" pointer_accel 0.500",
+    "input \"cool-mouse\" accel_profile flat",
+    "input \"cool-mouse\" natural_scroll enabled",
+    "input \"cool-mouse\" left_handed disabled",
+    "input \"cool-mouse\" middle_emulation disabled",
+    "input \"cool-mouse\" scroll_factor 1.00"
+   ],
+   "gnome": {
+    "*": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "-0.300"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "flat"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "cool-mouse": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.500"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "flat"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "Maus \u00fc \"x\"": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "-0.300"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "flat"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "a b": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "-0.300"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "flat"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "other": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "-0.300"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "flat"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ]
+   },
+   "kde": {
+    "*": {
+     "pointerAcceleration": "-0.300",
+     "pointerAccelerationProfileFlat": "true",
+     "pointerAccelerationProfileAdaptive": "false",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "cool-mouse": {
+     "pointerAcceleration": "0.500",
+     "pointerAccelerationProfileFlat": "true",
+     "pointerAccelerationProfileAdaptive": "false",
+     "naturalScroll": "true",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "Maus \u00fc \"x\"": {
+     "pointerAcceleration": "-0.300",
+     "pointerAccelerationProfileFlat": "true",
+     "pointerAccelerationProfileAdaptive": "false",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "a b": {
+     "pointerAcceleration": "-0.300",
+     "pointerAccelerationProfileFlat": "true",
+     "pointerAccelerationProfileAdaptive": "false",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "other": {
+     "pointerAcceleration": "-0.300",
+     "pointerAccelerationProfileFlat": "true",
+     "pointerAccelerationProfileAdaptive": "false",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    }
+   },
+   "x11": {
+    "*": [
+     [
+      "libinput Accel Speed",
+      [
+       "-0.300"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "0",
+       "1",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "cool-mouse": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.500"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "0",
+       "1",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "Maus \u00fc \"x\"": [
+     [
+      "libinput Accel Speed",
+      [
+       "-0.300"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "0",
+       "1",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "a b": [
+     [
+      "libinput Accel Speed",
+      [
+       "-0.300"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "0",
+       "1",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "other": [
+     [
+      "libinput Accel Speed",
+      [
+       "-0.300"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "0",
+       "1",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "state": {
+    "*": {
+     "speed": 9,
+     "accel": "adaptive",
+     "natural": 1,
+     "left_handed": true,
+     "middle_emu": true,
+     "scroll": 0
+    },
+    "Maus \u00fc \"x\"": {
+     "speed": -7,
+     "scroll": 99
+    }
+   },
+   "names": [
+    "cool-mouse",
+    "Maus \u00fc \"x\"",
+    "a b",
+    "other"
+   ],
+   "lua": "-- written by Clickwell (mouse settings). Edit in the app, not here.\nhl.config({ input = { sensitivity = 1, accel_profile = \"adaptive\", natural_scroll = true, left_handed = true, scroll_factor = 0.1 } })\nhl.device({ name = \"Maus \\u00fc \\\"x\\\"\", sensitivity = -1, accel_profile = \"adaptive\", natural_scroll = true, left_handed = true, middle_button_emulation = true, scroll_factor = 3 })\n",
+   "conf": "# written by Clickwell (mouse settings). Edit in the app, not here.\ninput {\n    sensitivity = 1\n    accel_profile = \"adaptive\"\n    natural_scroll = true\n    left_handed = true\n    scroll_factor = 0.1\n}\ndevice {\n    name = Maus \u00fc \"x\"\n    sensitivity = -1\n    accel_profile = \"adaptive\"\n    natural_scroll = true\n    left_handed = true\n    middle_button_emulation = true\n    scroll_factor = 3\n}\n",
+   "sway": [
+    "input type:pointer pointer_accel 1.000",
+    "input type:pointer accel_profile adaptive",
+    "input type:pointer natural_scroll enabled",
+    "input type:pointer left_handed enabled",
+    "input type:pointer middle_emulation enabled",
+    "input type:pointer scroll_factor 0.10",
+    "input \"Maus \\u00fc \\\"x\\\"\" pointer_accel -1.000",
+    "input \"Maus \\u00fc \\\"x\\\"\" accel_profile adaptive",
+    "input \"Maus \\u00fc \\\"x\\\"\" natural_scroll enabled",
+    "input \"Maus \\u00fc \\\"x\\\"\" left_handed enabled",
+    "input \"Maus \\u00fc \\\"x\\\"\" middle_emulation enabled",
+    "input \"Maus \\u00fc \\\"x\\\"\" scroll_factor 3.00"
+   ],
+   "gnome": {
+    "*": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "1.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "true"
+     ]
+    ],
+    "cool-mouse": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "1.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "true"
+     ]
+    ],
+    "Maus \u00fc \"x\"": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "-1.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "true"
+     ]
+    ],
+    "a b": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "1.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "true"
+     ]
+    ],
+    "other": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "1.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "true"
+     ]
+    ]
+   },
+   "kde": {
+    "*": {
+     "pointerAcceleration": "1.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "true",
+     "leftHanded": "true",
+     "middleEmulation": "true",
+     "scrollFactor": "0.10"
+    },
+    "cool-mouse": {
+     "pointerAcceleration": "1.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "true",
+     "leftHanded": "true",
+     "middleEmulation": "true",
+     "scrollFactor": "0.10"
+    },
+    "Maus \u00fc \"x\"": {
+     "pointerAcceleration": "-1.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "true",
+     "leftHanded": "true",
+     "middleEmulation": "true",
+     "scrollFactor": "3.00"
+    },
+    "a b": {
+     "pointerAcceleration": "1.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "true",
+     "leftHanded": "true",
+     "middleEmulation": "true",
+     "scrollFactor": "0.10"
+    },
+    "other": {
+     "pointerAcceleration": "1.000",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "true",
+     "leftHanded": "true",
+     "middleEmulation": "true",
+     "scrollFactor": "0.10"
+    }
+   },
+   "x11": {
+    "*": [
+     [
+      "libinput Accel Speed",
+      [
+       "1.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "150"
+      ]
+     ]
+    ],
+    "cool-mouse": [
+     [
+      "libinput Accel Speed",
+      [
+       "1.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "150"
+      ]
+     ]
+    ],
+    "Maus \u00fc \"x\"": [
+     [
+      "libinput Accel Speed",
+      [
+       "-1.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "5"
+      ]
+     ]
+    ],
+    "a b": [
+     [
+      "libinput Accel Speed",
+      [
+       "1.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "150"
+      ]
+     ]
+    ],
+    "other": [
+     [
+      "libinput Accel Speed",
+      [
+       "1.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "150"
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "state": {
+    "*": {
+     "speed": 0.123456789,
+     "scroll": 1.005
+    },
+    "a b": {
+     "speed": 1e-05,
+     "accel": "flat",
+     "scroll": 2.675,
+     "left_handed": true,
+     "future_key": {
+      "kept": [
+       1,
+       2.0
+      ]
+     }
+    }
+   },
+   "names": [
+    "cool-mouse",
+    "Maus \u00fc \"x\"",
+    "a b",
+    "other"
+   ],
+   "lua": "-- written by Clickwell (mouse settings). Edit in the app, not here.\nhl.config({ input = { sensitivity = 0.123, accel_profile = \"adaptive\", natural_scroll = false, left_handed = false, scroll_factor = 1.0 } })\nhl.device({ name = \"a b\", sensitivity = 0.0, accel_profile = \"flat\", natural_scroll = false, left_handed = true, middle_button_emulation = false, scroll_factor = 2.67 })\n",
+   "conf": "# written by Clickwell (mouse settings). Edit in the app, not here.\ninput {\n    sensitivity = 0.123\n    accel_profile = \"adaptive\"\n    natural_scroll = false\n    left_handed = false\n    scroll_factor = 1.0\n}\ndevice {\n    name = a b\n    sensitivity = 0.0\n    accel_profile = \"flat\"\n    natural_scroll = false\n    left_handed = true\n    middle_button_emulation = false\n    scroll_factor = 2.67\n}\n",
+   "sway": [
+    "input type:pointer pointer_accel 0.123",
+    "input type:pointer accel_profile adaptive",
+    "input type:pointer natural_scroll disabled",
+    "input type:pointer left_handed disabled",
+    "input type:pointer middle_emulation disabled",
+    "input type:pointer scroll_factor 1.00",
+    "input \"a b\" pointer_accel 0.000",
+    "input \"a b\" accel_profile flat",
+    "input \"a b\" natural_scroll disabled",
+    "input \"a b\" left_handed enabled",
+    "input \"a b\" middle_emulation disabled",
+    "input \"a b\" scroll_factor 2.67"
+   ],
+   "gnome": {
+    "*": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.123"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "cool-mouse": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.123"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "Maus \u00fc \"x\"": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.123"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "a b": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.000"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "flat"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "true"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ],
+    "other": [
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "speed",
+      "0.123"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "accel-profile",
+      "adaptive"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "natural-scroll",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "left-handed",
+      "false"
+     ],
+     [
+      "org.gnome.desktop.peripherals.mouse",
+      "middle-click-emulation",
+      "false"
+     ]
+    ]
+   },
+   "kde": {
+    "*": {
+     "pointerAcceleration": "0.123",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "cool-mouse": {
+     "pointerAcceleration": "0.123",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "Maus \u00fc \"x\"": {
+     "pointerAcceleration": "0.123",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    },
+    "a b": {
+     "pointerAcceleration": "0.000",
+     "pointerAccelerationProfileFlat": "true",
+     "pointerAccelerationProfileAdaptive": "false",
+     "naturalScroll": "false",
+     "leftHanded": "true",
+     "middleEmulation": "false",
+     "scrollFactor": "2.67"
+    },
+    "other": {
+     "pointerAcceleration": "0.123",
+     "pointerAccelerationProfileFlat": "false",
+     "pointerAccelerationProfileAdaptive": "true",
+     "naturalScroll": "false",
+     "leftHanded": "false",
+     "middleEmulation": "false",
+     "scrollFactor": "1.00"
+    }
+   },
+   "x11": {
+    "*": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.123"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "cool-mouse": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.123"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "Maus \u00fc \"x\"": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.123"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ],
+    "a b": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.000"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "0",
+       "1",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "1"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "6"
+      ]
+     ]
+    ],
+    "other": [
+     [
+      "libinput Accel Speed",
+      [
+       "0.123"
+      ]
+     ],
+     [
+      "libinput Accel Profile Enabled",
+      [
+       "1",
+       "0",
+       "0"
+      ]
+     ],
+     [
+      "libinput Natural Scrolling Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Left Handed Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Middle Emulation Enabled",
+      [
+       "0"
+      ]
+     ],
+     [
+      "libinput Scrolling Pixel Distance",
+      [
+       "15"
+      ]
+     ]
+    ]
+   }
+  }
+ ],
+ "apply": [
+  {
+   "backend": "hyprland-lua",
+   "state": {
+    "*": {
+     "speed": -0.3,
+     "accel": "flat"
+    },
+    "cool-mouse": {
+     "speed": 0.5,
+     "natural": true
+    }
+   },
+   "replies": {
+    "hyprctl devices -j": "{\"mice\": [{\"name\": \"cool-mouse\"}, {\"name\": \"cool-mouse-keyboard\"}, {\"name\": \"elan-touchpad\"}, {\"name\": \"x-consumer-control\"}, {\"name\": \"other\"}]}"
+   },
+   "mains": [
+    "hypr/hyprland.lua"
+   ],
+   "mice": [
+    "cool-mouse",
+    "other"
+   ],
+   "current": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "calls": [
+    [
+     "hyprctl",
+     "devices",
+     "-j"
+    ],
+    [
+     "hyprctl",
+     "eval",
+     "hl.config({ input = { sensitivity = -0.3, accel_profile = \"flat\", natural_scroll = false, left_handed = false, scroll_factor = 1.0 } })"
+    ],
+    [
+     "hyprctl",
+     "eval",
+     "hl.device({ name = \"cool-mouse\", sensitivity = 0.5, accel_profile = \"flat\", natural_scroll = true, left_handed = false, middle_button_emulation = false, scroll_factor = 1.0 })"
+    ]
+   ],
+   "files": {
+    "hypr/clickwell.lua": "-- written by Clickwell (mouse settings). Edit in the app, not here.\nhl.config({ input = { sensitivity = -0.3, accel_profile = \"flat\", natural_scroll = false, left_handed = false, scroll_factor = 1.0 } })\nhl.device({ name = \"cool-mouse\", sensitivity = 0.5, accel_profile = \"flat\", natural_scroll = true, left_handed = false, middle_button_emulation = false, scroll_factor = 1.0 })\n",
+    "hypr/hyprland.lua": "-- mine\npcall(dofile, os.getenv(\"HOME\") .. \"/.config/hypr/clickwell.lua\") -- clickwell\n",
+    "hypr/hyprland.lua.bak-clickwell": "-- mine"
+   },
+   "err": null
+  },
+  {
+   "backend": "hyprland-conf",
+   "state": {
+    "*": {
+     "speed": -0.3,
+     "accel": "flat"
+    },
+    "cool-mouse": {
+     "speed": 0.5,
+     "natural": true
+    }
+   },
+   "replies": {
+    "hyprctl devices -j": "{\"mice\": [{\"name\": \"cool-mouse\"}, {\"name\": \"cool-mouse-keyboard\"}, {\"name\": \"elan-touchpad\"}, {\"name\": \"x-consumer-control\"}, {\"name\": \"other\"}]}"
+   },
+   "mains": [
+    "hypr/hyprland.conf"
+   ],
+   "mice": [
+    "cool-mouse",
+    "other"
+   ],
+   "current": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "calls": [
+    [
+     "hyprctl",
+     "devices",
+     "-j"
+    ],
+    [
+     "hyprctl",
+     "reload"
+    ]
+   ],
+   "files": {
+    "hypr/clickwell.conf": "# written by Clickwell (mouse settings). Edit in the app, not here.\ninput {\n    sensitivity = -0.3\n    accel_profile = \"flat\"\n    natural_scroll = false\n    left_handed = false\n    scroll_factor = 1.0\n}\ndevice {\n    name = cool-mouse\n    sensitivity = 0.5\n    accel_profile = \"flat\"\n    natural_scroll = true\n    left_handed = false\n    middle_button_emulation = false\n    scroll_factor = 1.0\n}\n",
+    "hypr/hyprland.conf": "-- mine\nsource = ~/.config/hypr/clickwell.conf # clickwell\n",
+    "hypr/hyprland.conf.bak-clickwell": "-- mine"
+   },
+   "err": null
+  },
+  {
+   "backend": "sway",
+   "state": {
+    "*": {
+     "speed": -0.3,
+     "accel": "flat"
+    },
+    "1:2:Cool": {
+     "speed": 0.5,
+     "natural": true
+    }
+   },
+   "replies": {
+    "swaymsg -t get_inputs -r": "[{\"identifier\": \"1:2:Cool\", \"type\": \"pointer\"}, {\"identifier\": \"3:4:Touchpad\", \"type\": \"pointer\"}, {\"identifier\": \"5:6:Kb\", \"type\": \"keyboard\"}]"
+   },
+   "mains": [
+    "sway/config"
+   ],
+   "mice": [
+    "1:2:Cool"
+   ],
+   "current": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "calls": [
+    [
+     "swaymsg",
+     "-t",
+     "get_inputs",
+     "-r"
+    ],
+    [
+     "swaymsg",
+     "input type:pointer pointer_accel -0.300"
+    ],
+    [
+     "swaymsg",
+     "input type:pointer accel_profile flat"
+    ],
+    [
+     "swaymsg",
+     "input type:pointer natural_scroll disabled"
+    ],
+    [
+     "swaymsg",
+     "input type:pointer left_handed disabled"
+    ],
+    [
+     "swaymsg",
+     "input type:pointer middle_emulation disabled"
+    ],
+    [
+     "swaymsg",
+     "input type:pointer scroll_factor 1.00"
+    ],
+    [
+     "swaymsg",
+     "input \"1:2:Cool\" pointer_accel 0.500"
+    ],
+    [
+     "swaymsg",
+     "input \"1:2:Cool\" accel_profile flat"
+    ],
+    [
+     "swaymsg",
+     "input \"1:2:Cool\" natural_scroll enabled"
+    ],
+    [
+     "swaymsg",
+     "input \"1:2:Cool\" left_handed disabled"
+    ],
+    [
+     "swaymsg",
+     "input \"1:2:Cool\" middle_emulation disabled"
+    ],
+    [
+     "swaymsg",
+     "input \"1:2:Cool\" scroll_factor 1.00"
+    ]
+   ],
+   "files": {
+    "sway/clickwell": "# written by Clickwell\ninput type:pointer pointer_accel -0.300\ninput type:pointer accel_profile flat\ninput type:pointer natural_scroll disabled\ninput type:pointer left_handed disabled\ninput type:pointer middle_emulation disabled\ninput type:pointer scroll_factor 1.00\ninput \"1:2:Cool\" pointer_accel 0.500\ninput \"1:2:Cool\" accel_profile flat\ninput \"1:2:Cool\" natural_scroll enabled\ninput \"1:2:Cool\" left_handed disabled\ninput \"1:2:Cool\" middle_emulation disabled\ninput \"1:2:Cool\" scroll_factor 1.00\n",
+    "sway/config": "-- mine\ninclude ~/.config/sway/clickwell # clickwell\n",
+    "sway/config.bak-clickwell": "-- mine"
+   },
+   "err": null
+  },
+  {
+   "backend": "gnome",
+   "state": {
+    "*": {
+     "speed": -0.3,
+     "accel": "flat"
+    },
+    "x": {
+     "speed": 0.5,
+     "natural": true
+    }
+   },
+   "replies": {},
+   "mains": [],
+   "mice": [],
+   "current": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "calls": [
+    [
+     "gsettings",
+     "set",
+     "org.gnome.desktop.peripherals.mouse",
+     "speed",
+     "-0.300"
+    ],
+    [
+     "gsettings",
+     "set",
+     "org.gnome.desktop.peripherals.mouse",
+     "accel-profile",
+     "flat"
+    ],
+    [
+     "gsettings",
+     "set",
+     "org.gnome.desktop.peripherals.mouse",
+     "natural-scroll",
+     "false"
+    ],
+    [
+     "gsettings",
+     "set",
+     "org.gnome.desktop.peripherals.mouse",
+     "left-handed",
+     "false"
+    ],
+    [
+     "gsettings",
+     "set",
+     "org.gnome.desktop.peripherals.mouse",
+     "middle-click-emulation",
+     "false"
+    ]
+   ],
+   "files": {},
+   "err": null
+  },
+  {
+   "backend": "kde",
+   "state": {
+    "*": {
+     "speed": -0.3,
+     "accel": "flat"
+    },
+    "Cool Mouse": {
+     "speed": 0.5,
+     "natural": true
+    }
+   },
+   "replies": {
+    "/usr/bin/qdbus6 org.kde.KWin /org/kde/KWin/InputDevice": "/org/kde/KWin/InputDevice/event5\n/org/kde/KWin/InputDevice/event12\n",
+    "/usr/bin/qdbus6 org.kde.KWin /org/kde/KWin/InputDevice/event5 org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice pointer": "true\n",
+    "/usr/bin/qdbus6 org.kde.KWin /org/kde/KWin/InputDevice/event5 org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice touchpad": "false\n",
+    "/usr/bin/qdbus6 org.kde.KWin /org/kde/KWin/InputDevice/event5 org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice name": "Cool Mouse\n",
+    "/usr/bin/qdbus6 org.kde.KWin /org/kde/KWin/InputDevice/event5 org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice vendor": "1008\n",
+    "/usr/bin/qdbus6 org.kde.KWin /org/kde/KWin/InputDevice/event5 org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice product": "3983\n",
+    "/usr/bin/qdbus6 org.kde.KWin /org/kde/KWin/InputDevice/event12 org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice pointer": "true\n",
+    "/usr/bin/qdbus6 org.kde.KWin /org/kde/KWin/InputDevice/event12 org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice touchpad": "true\n"
+   },
+   "mains": [],
+   "mice": [
+    "Cool Mouse"
+   ],
+   "current": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "calls": [
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Get",
+     "org.kde.KWin.InputDevice",
+     "pointer"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Get",
+     "org.kde.KWin.InputDevice",
+     "touchpad"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Get",
+     "org.kde.KWin.InputDevice",
+     "vendor"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Get",
+     "org.kde.KWin.InputDevice",
+     "product"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Get",
+     "org.kde.KWin.InputDevice",
+     "name"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event12",
+     "org.freedesktop.DBus.Properties.Get",
+     "org.kde.KWin.InputDevice",
+     "pointer"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event12",
+     "org.freedesktop.DBus.Properties.Get",
+     "org.kde.KWin.InputDevice",
+     "touchpad"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Set",
+     "org.kde.KWin.InputDevice",
+     "pointerAcceleration",
+     "0.500"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Set",
+     "org.kde.KWin.InputDevice",
+     "pointerAccelerationProfileFlat",
+     "true"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Set",
+     "org.kde.KWin.InputDevice",
+     "pointerAccelerationProfileAdaptive",
+     "false"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Set",
+     "org.kde.KWin.InputDevice",
+     "naturalScroll",
+     "true"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Set",
+     "org.kde.KWin.InputDevice",
+     "leftHanded",
+     "false"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Set",
+     "org.kde.KWin.InputDevice",
+     "middleEmulation",
+     "false"
+    ],
+    [
+     "/usr/bin/qdbus6",
+     "org.kde.KWin",
+     "/org/kde/KWin/InputDevice/event5",
+     "org.freedesktop.DBus.Properties.Set",
+     "org.kde.KWin.InputDevice",
+     "scrollFactor",
+     "1.00"
+    ],
+    [
+     "kwriteconfig6",
+     "--file",
+     "kcminputrc",
+     "--group",
+     "Libinput",
+     "--group",
+     "1008",
+     "--group",
+     "3983",
+     "--group",
+     "Cool Mouse",
+     "--key",
+     "PointerAcceleration",
+     "0.500"
+    ],
+    [
+     "kwriteconfig6",
+     "--file",
+     "kcminputrc",
+     "--group",
+     "Libinput",
+     "--group",
+     "1008",
+     "--group",
+     "3983",
+     "--group",
+     "Cool Mouse",
+     "--key",
+     "PointerAccelerationProfile",
+     "1"
+    ],
+    [
+     "kwriteconfig6",
+     "--file",
+     "kcminputrc",
+     "--group",
+     "Libinput",
+     "--group",
+     "1008",
+     "--group",
+     "3983",
+     "--group",
+     "Cool Mouse",
+     "--key",
+     "NaturalScroll",
+     "true"
+    ],
+    [
+     "kwriteconfig6",
+     "--file",
+     "kcminputrc",
+     "--group",
+     "Libinput",
+     "--group",
+     "1008",
+     "--group",
+     "3983",
+     "--group",
+     "Cool Mouse",
+     "--key",
+     "LeftHanded",
+     "false"
+    ],
+    [
+     "kwriteconfig6",
+     "--file",
+     "kcminputrc",
+     "--group",
+     "Libinput",
+     "--group",
+     "1008",
+     "--group",
+     "3983",
+     "--group",
+     "Cool Mouse",
+     "--key",
+     "MiddleButtonEmulation",
+     "false"
+    ],
+    [
+     "kwriteconfig6",
+     "--file",
+     "kcminputrc",
+     "--group",
+     "Libinput",
+     "--group",
+     "1008",
+     "--group",
+     "3983",
+     "--group",
+     "Cool Mouse",
+     "--key",
+     "ScrollFactor",
+     "1.00"
+    ]
+   ],
+   "files": {},
+   "err": null
+  },
+  {
+   "backend": "x11",
+   "state": {
+    "*": {
+     "speed": -0.3,
+     "accel": "flat"
+    },
+    "Cool Mouse": {
+     "speed": 0.5,
+     "natural": true
+    }
+   },
+   "replies": {
+    "xinput list --name-only": "Cool Mouse\nVirtual core pointer\nTouchpad\n",
+    "xinput list-props Cool Mouse": "libinput Accel Speed (300): 0",
+    "xinput list-props Touchpad": "libinput Accel Speed (300): 0\nlibinput Tapping Enabled (3): 1"
+   },
+   "mains": [],
+   "mice": [
+    "Cool Mouse"
+   ],
+   "current": {
+    "speed": 0.0,
+    "accel": "adaptive",
+    "natural": false,
+    "left_handed": false,
+    "middle_emu": false,
+    "scroll": 1.0
+   },
+   "calls": [
+    [
+     "xinput",
+     "list",
+     "--name-only"
+    ],
+    [
+     "xinput",
+     "list-props",
+     "Cool Mouse"
+    ],
+    [
+     "xinput",
+     "list-props",
+     "Virtual core pointer"
+    ],
+    [
+     "xinput",
+     "list-props",
+     "Touchpad"
+    ],
+    [
+     "xinput",
+     "set-prop",
+     "Cool Mouse",
+     "libinput Accel Speed",
+     "0.500"
+    ],
+    [
+     "xinput",
+     "set-prop",
+     "Cool Mouse",
+     "libinput Accel Profile Enabled",
+     "0",
+     "1",
+     "0"
+    ],
+    [
+     "xinput",
+     "set-prop",
+     "Cool Mouse",
+     "libinput Natural Scrolling Enabled",
+     "1"
+    ],
+    [
+     "xinput",
+     "set-prop",
+     "Cool Mouse",
+     "libinput Left Handed Enabled",
+     "0"
+    ],
+    [
+     "xinput",
+     "set-prop",
+     "Cool Mouse",
+     "libinput Middle Emulation Enabled",
+     "0"
+    ],
+    [
+     "xinput",
+     "set-prop",
+     "Cool Mouse",
+     "libinput Scrolling Pixel Distance",
+     "15"
+    ]
+   ],
+   "files": {
+    "autostart/clickwell-apply.desktop": "[Desktop Entry]\nType=Application\nName=Clickwell (apply mouse settings)\nExec=clickwell --apply\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
+   },
+   "err": null
+  }
+ ]
+}

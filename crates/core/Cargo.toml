@@ -1,0 +1,25 @@
+[package]
+name = "clickwell-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# fake desktop, mice and D-Bus for tests and screenshots; never in a release build
+fakes = []
+
+[dependencies]
+evdev = "0.13.2"
+futures-lite = "2.7.0"
+libc = "0.2"
+rustix = { version = "1.1.7", features = ["event", "fs", "process"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+signal-hook = "0.4.6"
+zbus = { version = "6.8", default-features = false, features = ["default-rt", "service", "proxy"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

@@ -1,0 +1,41 @@
+name: Rust
+on:
+  push:
+    branches: [rust, main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Ubuntu 24.04 has exactly the oldest GTK (4.14) and libadwaita (1.5) Clickwell supports
+  oldest:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev xvfb dbus dbus-x11 \
+            adwaita-icon-theme fonts-inter shared-mime-info librsvg2-common python3-evdev
+      - run: rustup toolchain install stable --profile minimal -c clippy -c rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - name: Work the window on a virtual display
+        run: tests/ui/run.sh target/ui
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: target/ui
+      - run: shellcheck packaging/rust/install.sh tests/ui/run.sh
+  newest:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel git rust gtk4 libadwaita dbus python python-evdev
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --workspace

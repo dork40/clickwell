@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Clickwell (Rust preview)
+Comment=Mouse light, speed, scrolling, buttons and click debounce
+Exec=clickwell-rs
+Icon=io.github.dork40.ClickwellRs
+Categories=Settings;HardwareSettings;
+Keywords=mouse;pointer;rgb;light;sensitivity;acceleration;scroll;debounce;double click;
+StartupNotify=true

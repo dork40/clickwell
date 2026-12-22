@@ -1,0 +1,58 @@
+# Preview of the Rust version, not published. First: python3 packaging/rust/cargo-sources.py
+app-id: io.github.dork40.ClickwellRs
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: clickwell-rs
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # evdev (/dev/input), uinput (click debounce, remaps) and usbfs (HyperX lighting)
+  - --device=all
+  # OpenRGB SDK server on localhost
+  - --share=network
+  # libratbag: DPI, polling rate, buttons and LEDs on many gaming mice
+  - --system-talk-name=org.freedesktop.ratbag1
+  - --talk-name=org.freedesktop.ratbag1
+  # Battery level of wireless mice
+  - --system-talk-name=org.freedesktop.UPower
+  - --talk-name=org.freedesktop.UPower
+  # Desktop mouse settings are applied with host tools (hyprctl, swaymsg, gsettings, kwriteconfig,
+  # qdbus, xinput) and the optional background services are systemd --user units on the host.
+  - --talk-name=org.freedesktop.Flatpak
+  # The background units must be written where the host's systemd --user reads them
+  - --filesystem=xdg-config/systemd/user:create
+  # Settings must survive a reboot: Clickwell adds one include line to the compositor config and
+  # writes its own snippet next to it (Hyprland, Sway), or the toolkit double-click setting
+  - --filesystem=xdg-config/hypr:create
+  - --filesystem=xdg-config/sway:create
+  - --filesystem=xdg-config/autostart:create
+  - --filesystem=xdg-config/kdeglobals
+  - --filesystem=xdg-config/gtk-3.0:create
+  - --filesystem=xdg-config/gtk-4.0:create
+  # Hyprland window-event socket (per-app profiles)
+  - --filesystem=xdg-run/hypr:ro
+  # Tray icon (StatusNotifierItem)
+  - --talk-name=org.kde.StatusNotifierWatcher
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+modules:
+  - name: clickwell-rs
+    buildsystem: simple
+    build-options:
+      env:
+        CARGO_HOME: /run/build/clickwell-rs/cargo
+    build-commands:
+      - cargo --offline build --release --locked -p clickwell-cli -p clickwell-app
+      - install -Dm755 target/release/clickwell-rs target/release/clickwell-rs-window -t ${FLATPAK_DEST}/bin/
+      - install -Dm644 data/${FLATPAK_ID}.desktop -t ${FLATPAK_DEST}/share/applications/
+      - install -Dm644 data/${FLATPAK_ID}.svg -t ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/
+      - install -Dm644 LICENSE -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/
+    sources:
+      - type: dir
+        path: ../..
+        skip: [target, .git]
+      - cargo-sources.json

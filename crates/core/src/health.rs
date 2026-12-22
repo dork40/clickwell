@@ -76,7 +76,7 @@ pub fn checks(ctx: &Ctx) -> Vec<Check> {
     let say = |ok: bool, yes: &str, no: &str| if ok { yes.into() } else { no.to_owned() };
     let mut out = vec![];
 
-    let ok = rule_installed(ctx, RULE);
+    let ok = rule_installed(ctx, RULE) || rule_installed(ctx, "71-clickwell-rs-hyperx.rules"); // the trial package's
     let script = format!(
         "printf '%s' {} > /etc/udev/rules.d/{RULE} && udevadm control --reload && udevadm trigger",
         quote(RULE_TEXT)

@@ -440,6 +440,29 @@ fn import_merges_per_mouse() {
     assert_eq!(Value::Object(settings::load(&ctx)), want);
 }
 
+/// The exact text the Python window writes for the same choices.
+#[test]
+fn light_is_stored_like_the_python_window_does() {
+    let (_d, ctx, _) = temp(&[]);
+    let haste = FakeMouse::haste(Log::default());
+    let put = r#"{"color": "ffffff", "soft_effect": "rainbow", "brightness": 100, "effect": "solid", "power": {"enabled": true}}"#;
+    settings::write_atomic(&effects::light_file(&ctx), put).unwrap();
+    let old = effects::stored(&ctx, haste.info());
+    let l = Light { rgb: (255, 122, 60), brightness: 40, effect: None, on: false };
+    effects::store(&ctx, haste.info(), &effects::with_light(&old, &l)).unwrap();
+    let want = r#"{"soft_effect": "rainbow", "power": {"enabled": true}, "color": "ff7a3c", "brightness": 40, "effect": "off"}"#;
+    assert_eq!(std::fs::read_to_string(effects::light_file(&ctx)).unwrap(), want);
+    assert_eq!(effects::as_light(&effects::stored(&ctx, haste.info())), l);
+
+    let g502 = FakeMouse::gaming(Log::default());
+    assert_eq!(effects::as_light(&effects::stored(&ctx, g502.info())), Light::default());
+    let l = Light { effect: Some("Breathing".into()), ..Light::default() };
+    effects::store(&ctx, g502.info(), &effects::with_light(&Map::new(), &l)).unwrap();
+    let want = r#"{"ratbag:usb:046d:c08b:0": {"color": "ffffff", "brightness": 100, "effect": "solid", "mode": "Breathing"}}"#;
+    assert_eq!(std::fs::read_to_string(ctx.dir().join("hardware.json")).unwrap(), want);
+    assert_eq!(effects::as_light(&effects::stored(&ctx, g502.info())), l);
+}
+
 #[test]
 fn double_click_time_keeps_the_rest_of_the_file() {
     let (_d, ctx, host) = temp(&[]);

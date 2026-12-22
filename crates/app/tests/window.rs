@@ -1,0 +1,600 @@
+//! Works the real window with made-up mice and desktops: clicks, slides and types, checks what
+//! reaches the mouse and the files, and takes pictures of every page and state.
+//!
+//! It never runs by accident on a desktop: use tests/ui/run.sh, which gives it a private
+//! display, D-Bus and home, and names the folder for the pictures in CLICKWELL_UI_TEST.
+
+use adw::prelude::*;
+use clickwell_app::ui::{Ui, World};
+use clickwell_app::window::{self, PAGES};
+use clickwell_core::battery::{self, UpowerDevice};
+use clickwell_core::ctx::Ctx;
+use clickwell_core::devices::{Caps, Device, Info};
+use clickwell_core::fakes::{self, FakeHost, FakeMouse, Log};
+use clickwell_core::health::Check;
+use clickwell_core::{backends, settings};
+use gtk::{gio, glib};
+use serde_json::{Value, json};
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    Haste,
+    Gaming,
+    NoLight,
+    ReadOnly,
+    NoMouse,
+    NoDesktop,
+}
+
+struct Scene {
+    _dir: tempfile::TempDir,
+    ctx: Ctx,
+    host: Arc<FakeHost>,
+    log: Log,
+    ui: Rc<Ui>,
+}
+
+async fn wait(ms: u64) {
+    glib::timeout_future(Duration::from_millis(ms)).await;
+}
+
+fn walk(w: &gtk::Widget, f: &mut dyn FnMut(&gtk::Widget)) {
+    f(w);
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        walk(&x, f);
+        c = x.next_sibling();
+    }
+}
+
+/// Visible widgets of a type, in reading order.
+fn all<T: IsA<gtk::Widget>>(root: &impl IsA<gtk::Widget>) -> Vec<T> {
+    let mut out = vec![];
+    walk(root.upcast_ref(), &mut |w| {
+        if let Some(t) = w.downcast_ref::<T>().filter(|w| w.is_mapped()) {
+            out.push(t.clone());
+        }
+    });
+    out
+}
+
+fn texts(root: &impl IsA<gtk::Widget>) -> String {
+    all::<gtk::Label>(root).iter().map(|l| l.label().to_string()).collect::<Vec<_>>().join("\n")
+}
+
+fn button(root: &impl IsA<gtk::Widget>, text: &str) -> gtk::Button {
+    let hit = all::<gtk::Button>(root).into_iter().find(|b| texts(b).contains(text));
+    hit.unwrap_or_else(|| panic!("no button {text:?}"))
+}
+
+fn picture(dir: &Path) -> PathBuf {
+    let p = dir.join("dunes.png");
+    let mut s = gtk::cairo::ImageSurface::create(gtk::cairo::Format::Rgb24, 640, 400).unwrap();
+    let cr = gtk::cairo::Context::new(&s).unwrap();
+    let sky = gtk::cairo::LinearGradient::new(0.0, 0.0, 0.0, 400.0);
+    sky.add_color_stop_rgb(0.0, 0.13, 0.10, 0.32);
+    sky.add_color_stop_rgb(0.6, 0.86, 0.35, 0.36);
+    cr.set_source(&sky).unwrap();
+    cr.paint().unwrap();
+    cr.set_source_rgb(1.0, 0.75, 0.45);
+    cr.arc(430.0, 190.0, 46.0, 0.0, 7.0);
+    cr.fill().unwrap();
+    for (i, c) in [(0.62, 0.20, 0.33), (0.38, 0.12, 0.30), (0.17, 0.07, 0.20)].into_iter().enumerate() {
+        cr.set_source_rgb(c.0, c.1, c.2);
+        let y = 235.0 + 55.0 * i as f64;
+        cr.move_to(0.0, y);
+        cr.curve_to(200.0, y - 90.0 + 60.0 * i as f64, 380.0, y + 70.0, 640.0, y - 30.0);
+        cr.line_to(640.0, 400.0);
+        cr.line_to(0.0, 400.0);
+        cr.fill().unwrap();
+    }
+    drop(cr);
+    let (stride, bytes) = (s.stride() as usize, glib::Bytes::from(&*s.data().unwrap()));
+    let format = gtk::gdk::MemoryFormat::B8g8r8x8;
+    gtk::gdk::MemoryTexture::new(640, 400, format, &bytes, stride).save_to_png(&p).unwrap();
+    p
+}
+
+fn check(id: &'static str, title: &'static str, ok: bool, detail: &str) -> Check {
+    let fix = if ok { vec![] } else { vec!["/usr/bin/true".into()] };
+    Check { id, title, ok, detail: detail.into(), fix, optional: id != "uinput" }
+}
+
+impl Scene {
+    async fn open(app: &adw::Application, kind: Kind) -> Scene {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let vars: &[(&str, &str)] = if kind == Kind::NoDesktop {
+            &[("XDG_CURRENT_DESKTOP", "niri")]
+        } else {
+            &[("HYPRLAND_INSTANCE_SIGNATURE", "x")]
+        };
+        let (ctx, host) = fakes::ctx(d, vars);
+        let put = |p: PathBuf, t: &str| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, t).unwrap();
+        };
+        put(ctx.root.join("sys/firmware/acpi/platform_profile"), "balanced\n");
+        put(ctx.dir().join("health-seen"), "");
+        let bg = "gsettings get org.gnome.desktop.background picture-uri";
+        host.reply(bg, &format!("'file://{}'", picture(d).display()));
+        if kind != Kind::NoMouse {
+            let name = if kind == Kind::Gaming { "logitech-g502-hero" } else { "hyperx-pulsefire-haste" };
+            host.reply(
+                "hyprctl devices -j",
+                &json!({"mice": [{"name": name}, {"name": "office-mouse"}]}).to_string(),
+            );
+        }
+        host.reply(
+            "hyprctl clients -j",
+            r#"[{"class": "krita", "title": "Untitled"}, {"class": "cs2", "title": "Counter-Strike 2"}]"#,
+        );
+        put(
+            ctx.dir().join("settings.json"),
+            r#"{"*": {"speed": -0.2, "accel": "flat", "natural": false, "scroll": 1.2, "debounce_ms": 12, "remap": {"BTN_SIDE": {"type": "key", "keys": "ctrl+c"}, "BTN_EXTRA": {"type": "macro", "text": "Hello{enter}"}, "BTN_MIDDLE": {"type": "command", "cmd": "playerctl play-pause"}}}}"#,
+        );
+        put(
+            ctx.dir().join("profiles.json"),
+            r#"{"profiles": {"Drawing": {"classes": ["krita"], "settings": {"speed": -0.5, "accel": "flat", "scroll": 1.0}}, "Shooter": {"classes": ["cs2", "valorant"], "settings": {"speed": 0.0, "accel": "flat", "dpi": 800}}}, "manual": null}"#,
+        );
+        put(ctx.dir().join("lighting.json"), r#"{"color": "ff7a3c", "brightness": 80, "effect": "solid"}"#);
+        let light = json!({"ratbag:usb:046d:c08b:0": {"color": "24d3e6", "brightness": 100, "effect": "solid", "mode": "Breathing"}});
+        put(ctx.dir().join("hardware.json"), &light.to_string());
+
+        let log = Log::default();
+        let l = log.clone();
+        let detect = move |_: &Ctx| -> (Vec<Box<dyn Device>>, Vec<String>) {
+            let mut info = FakeMouse::haste(l.clone()).info().clone();
+            let one: Box<dyn Device> = match kind {
+                Kind::NoMouse => return (vec![], vec![]),
+                Kind::NoLight => {
+                    let hint = "Install libratbag (ratbagd) for DPI, polling rate and button settings.";
+                    return (vec![], vec![hint.into()]);
+                }
+                Kind::Gaming => Box::new(FakeMouse::gaming(l.clone())),
+                Kind::ReadOnly => {
+                    info.writable = false;
+                    Box::new(FakeMouse::new(info, l.clone()))
+                }
+                _ => Box::new(FakeMouse::haste(l.clone())),
+            };
+            let mut all = vec![one];
+            if kind == Kind::Gaming {
+                let caps = Caps { dpi: true, ..Caps::default() };
+                let i = Info {
+                    name: "Office Mouse".into(),
+                    id: "x:2".into(),
+                    provider: "libratbag",
+                    caps,
+                    writable: true,
+                    ..Info::default()
+                };
+                all.push(Box::new(FakeMouse::new(i, l.clone())));
+            }
+            (all, vec![])
+        };
+        let world = World {
+            backend: backends::detect(&ctx).into(),
+            ctx: ctx.clone(),
+            detect: Arc::new(detect),
+            batteries: Arc::new(move |_| {
+                if kind != Kind::Gaming {
+                    return vec![];
+                }
+                battery::from_upower(vec![UpowerDevice {
+                    path: "/m".into(),
+                    kind: 5,
+                    present: true,
+                    model: "Logitech G502 HERO".into(),
+                    native_path: String::new(),
+                    percentage: 72.0,
+                    state: 2,
+                }])
+            }),
+            checks: Arc::new(|_| {
+                vec![
+                    check("udev", "HyperX udev rule", true, "Installed"),
+                    check(
+                        "uinput",
+                        "Input access for click debounce",
+                        false,
+                        "Debounce needs /dev/uinput and the 'input' group.",
+                    ),
+                    check("openrgb", "OpenRGB + its udev rules", false, "Lighting for hundreds more mice."),
+                ]
+            }),
+            readable_mice: Arc::new(move || {
+                if kind == Kind::NoMouse { vec![] } else { vec![("/dev/null".into(), "Example Mouse".into())] }
+            }),
+            real: false,
+        };
+        let ui = window::build(app, world);
+        ui.window.present();
+        wait(900).await;
+        Scene { _dir: dir, ctx, host, log, ui }
+    }
+
+    async fn page(&self, key: &str) {
+        let i = PAGES.iter().position(|p| p.0 == key).unwrap();
+        self.tabs()[i].set_active(true);
+        wait(350).await;
+    }
+
+    fn tabs(&self) -> Vec<gtk::ToggleButton> {
+        let is = |b: &gtk::ToggleButton| b.parent().is_some_and(|p| p.has_css_class("cw-tabs"));
+        all::<gtk::ToggleButton>(&self.ui.window).into_iter().filter(is).collect()
+    }
+
+    fn stored(&self) -> Value {
+        Value::Object(settings::load(&self.ctx))
+    }
+
+    /// What the window looks like right now, rendered by GTK itself.
+    async fn shot(&self, out: &Path, name: &str) {
+        wait(300).await;
+        let w = &self.ui.window;
+        let (width, height) = (w.width(), w.height());
+        let p = gtk::WidgetPaintable::new(Some(w));
+        let s = gtk::Snapshot::new();
+        p.snapshot(&s, f64::from(width), f64::from(height));
+        let node = s.to_node().expect("the window draws something");
+        let area = gtk::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+        let tex = w.native().and_then(|n| n.renderer()).unwrap().render_texture(node, Some(&area));
+        tex.save_to_png(out.join(format!("{name}.png"))).unwrap();
+    }
+
+    async fn size(&self, w: i32, h: i32) {
+        self.ui.window.set_default_size(w, h);
+        wait(500).await;
+    }
+
+    async fn close(self) {
+        self.ui.window.close();
+        wait(200).await;
+    }
+}
+
+struct Report(Cell<u32>);
+
+impl Report {
+    fn is(&self, ok: bool, what: &str) {
+        println!("{} {what}", if ok { "ok  " } else { "FAIL" });
+        self.0.set(self.0.get() + u32::from(!ok));
+    }
+}
+
+/// Everything that can be focused has a name for screen readers.
+fn unnamed(root: &impl IsA<gtk::Widget>) -> Vec<String> {
+    let mut bad = vec![];
+    for w in all::<gtk::Widget>(root) {
+        let control = w.is::<gtk::Button>()
+            || w.is::<gtk::Switch>()
+            || w.is::<gtk::Scale>()
+            || w.is::<gtk::DropDown>()
+            || w.is::<gtk::SpinButton>()
+            || w.is::<gtk::Entry>();
+        // the +/- of a spin button and other built-in parts are GTK's own
+        let inner = std::iter::successors(w.parent(), |p| p.parent()).any(|p| {
+            p.is::<gtk::SpinButton>()
+                || p.is::<gtk::DropDown>()
+                || p.is::<adw::HeaderBar>()
+                || p.is::<adw::PreferencesRow>()
+                || p.is::<gtk::MenuButton>()
+        });
+        if control && !inner {
+            let has = |p| gtk::test_accessible_has_property(&w, p);
+            let rel = gtk::test_accessible_has_relation(&w, gtk::AccessibleRelation::LabelledBy);
+            if !has(gtk::AccessibleProperty::Label) && !rel && texts(&w).trim().is_empty() {
+                bad.push(format!("{} {:?}", w.type_().name(), w.css_classes()));
+            }
+        }
+    }
+    bad
+}
+
+async fn haste(app: &adw::Application, r: &Report, out: &Path) {
+    let s = Scene::open(app, Kind::Haste).await;
+    let win = s.ui.window.clone();
+    r.is(s.log.take().is_empty(), "opening the window sends nothing to the mouse");
+    r.is(
+        !s.host.take().iter().any(|c| c.contains(&"eval".into()) || c[0] == "systemctl"),
+        "and changes nothing on the desktop",
+    );
+    r.is(s.stored()["*"]["speed"] == -0.2, "nor in the settings");
+    s.shot(out, "light").await;
+
+    let drops: Vec<gtk::Button> =
+        all::<gtk::Button>(&win).into_iter().filter(|b| b.has_css_class("cw-drop")).collect();
+    drops[5].emit_clicked();
+    wait(200).await;
+    r.is(s.log.take() == ["show #24d3e6 80% on"], "a colour shows on the mouse at once");
+    wait(900).await;
+    r.is(s.log.take() == ["save #24d3e6 80% on"], "and is stored in the mouse once, after a pause");
+    let file = std::fs::read_to_string(s.ctx.dir().join("lighting.json")).unwrap();
+    r.is(
+        file == r#"{"color": "24d3e6", "brightness": 80, "effect": "solid"}"#,
+        "lighting.json is written like Python does",
+    );
+    r.is(drops[5].has_css_class("chosen"), "the chosen colour is marked");
+    s.shot(out, "light-lagoon").await;
+
+    let scales = all::<gtk::Scale>(&win);
+    for v in 0..60 {
+        scales[0].set_value(f64::from(v) * 5.0);
+        wait(10).await;
+    }
+    wait(1000).await;
+    let log = s.log.take();
+    r.is(
+        log.len() <= 14 && log.iter().filter(|l| l.starts_with("save")).count() == 1,
+        &format!("dragging the hue sends few updates ({}) and one save", log.len()),
+    );
+    scales[2].set_value(43.0);
+    wait(1000).await;
+    r.is(s.log.take().last().is_some_and(|l| l.contains("45%")), "brightness goes in steps of 5");
+    let entry = all::<gtk::Entry>(&win).remove(0);
+    entry.set_text("#8f4bff");
+    entry.emit_activate();
+    wait(1000).await;
+    r.is(s.log.take().last().is_some_and(|l| l.starts_with("save #8f4bff")), "a typed colour code works");
+    entry.set_text("purple");
+    entry.emit_activate();
+    wait(100).await;
+    r.is(entry.text() == "8f4bff" && s.log.take().is_empty(), "nonsense is refused and the field put back");
+
+    let tiles: Vec<gtk::ToggleButton> =
+        all::<gtk::ToggleButton>(&win).into_iter().filter(|b| b.has_css_class("cw-effect")).collect();
+    r.is(tiles.len() == 3 && tiles[0].is_active(), "Still, Breathing and Rainbow are offered");
+    tiles[2].set_active(true);
+    wait(400).await;
+    let unit = s.ctx.conf.join("systemd/user/clickwell-rs-filter.service");
+    let on =
+        std::fs::read_to_string(s.ctx.dir().join("lighting.json")).unwrap().contains(r#""soft_effect": "rainbow""#);
+    r.is(on && unit.exists(), "Rainbow is saved and its service set up");
+    s.shot(out, "light-rainbow").await;
+    tiles[0].set_active(true);
+    let wall = button(&win, "Use it");
+    wall.emit_clicked();
+    wait(1000).await;
+    let got = s.log.take();
+    r.is(
+        got.last().is_some_and(|l| l.starts_with("save") && !l.contains("8f4bff")),
+        &format!("the wallpaper's colour is used {got:?}"),
+    );
+    let sw = all::<gtk::Switch>(&win);
+    let page = wall.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>().unwrap();
+    page.vadjustment().set_value(9999.0);
+    sw.last().unwrap().set_active(true);
+    wait(500).await;
+    r.is(
+        std::fs::read_to_string(s.ctx.dir().join("lighting.json")).unwrap().contains(r#""power": {"enabled": true"#),
+        "power-profile colours are saved",
+    );
+    s.shot(out, "light-power").await;
+    page.vadjustment().set_value(0.0);
+    sw[0].set_active(false);
+    wait(1000).await;
+    r.is(s.log.take().last().is_some_and(|l| l.ends_with("off")), "the light can be switched off");
+    s.shot(out, "light-off").await;
+    sw[0].set_active(true);
+
+    s.page("pointer").await;
+    s.host.take();
+    let speed = all::<gtk::Scale>(&win).remove(0);
+    for v in [0.1, 0.2, 0.35] {
+        speed.set_value(v);
+    }
+    wait(500).await;
+    let calls: Vec<_> = s.host.take().iter().map(|c| c.join(" ")).collect();
+    let file = std::fs::read_to_string(s.ctx.conf.join("hypr/clickwell.conf")).unwrap_or_default();
+    let live = calls.iter().any(|c| c.starts_with("hyprctl"));
+    let ok = s.stored()["*"]["speed"] == 0.35 && file.contains("0.35") && live;
+    r.is(ok, &format!("speed is saved and applied {}", if ok { String::new() } else { format!("{calls:?} {file}") }));
+    s.shot(out, "pointer").await;
+
+    s.page("buttons").await;
+    s.shot(out, "buttons").await;
+    clickwell_app::pages::buttons::edit(&s.ui, "BTN_RIGHT");
+    wait(500).await;
+    s.shot(out, "buttons-edit").await;
+    let d = win.visible_dialog().and_downcast::<adw::AlertDialog>().unwrap();
+    all::<gtk::DropDown>(&d)[0].set_selected(2);
+    wait(50).await;
+    all::<gtk::Entry>(&d)[0].set_text("super+tab");
+    button(&d, "Save").emit_clicked();
+    wait(600).await;
+    r.is(
+        s.stored()["*"]["remap"]["BTN_RIGHT"] == json!({"type": "key", "keys": "super+tab"}),
+        "a button is remapped",
+    );
+    clickwell_app::pages::buttons::edit(&s.ui, "BTN_RIGHT");
+    wait(500).await;
+    let d = win.visible_dialog().and_downcast::<adw::AlertDialog>().unwrap();
+    all::<gtk::Entry>(&d)[0].set_text("super+nonsense");
+    button(&d, "Save").emit_clicked();
+    wait(600).await;
+    r.is(s.stored()["*"]["remap"]["BTN_RIGHT"]["keys"] == "super+tab", "a wrong shortcut is not saved");
+
+    s.page("clicks").await;
+    s.shot(out, "clicks").await;
+    let deb = all::<gtk::Scale>(&win).remove(0);
+    deb.set_value(0.0);
+    wait(500).await;
+    r.is(s.stored()["*"]["debounce_ms"] == 0, "debounce can be switched off");
+
+    s.page("profiles").await;
+    let gaming = all::<gtk::Switch>(&win).remove(0);
+    gaming.set_active(true);
+    wait(500).await;
+    let p = clickwell_core::profiles::Profiles::load(&s.ctx);
+    r.is(p.manual() == Some("Gaming"), "Gaming mode is switched on");
+    button(&win, "New profile").emit_clicked();
+    wait(500).await;
+    r.is(clickwell_core::profiles::Profiles::load(&s.ctx).list().contains_key("New profile"), "a profile is added");
+    s.shot(out, "profiles").await;
+
+    s.page("tools").await;
+    s.shot(out, "tools").await;
+    r.is(
+        texts(&win).contains("0.3143") && texts(&win).contains("51.95 cm"),
+        "the calculator shows CS2 1.0 as Valorant 0.3143",
+    );
+    WidgetExt::activate_action(&win, "win.health", None).unwrap();
+    wait(600).await;
+    s.shot(out, "health").await;
+    win.visible_dialog().unwrap().force_close();
+    wait(300).await;
+
+    // names, small sizes, keyboard, light mode, no animations
+    for (key, _) in PAGES {
+        s.page(key).await;
+        let bad = unnamed(&win);
+        r.is(bad.is_empty(), &format!("every control on {key} has a name {bad:?}"));
+    }
+    for (w, h) in [(360, 720), (340, 420)] {
+        s.size(w + 10, h + 10).await; // GTK keeps room for its own shadow on this display
+        for (key, _) in PAGES {
+            s.page(key).await;
+            if let Some(v) = all::<gtk::Stack>(&win).first().and_then(|s| s.visible_child()) {
+                let min = v.measure(gtk::Orientation::Horizontal, -1).0;
+                r.is(min <= w, &format!("{key} can be {min} wide"));
+            }
+            let need = win.measure(gtk::Orientation::Horizontal, -1).0;
+            r.is(win.width() == w && need <= w, &format!("{key} fits {w}x{h} (needs {need}, is {})", win.width()));
+            if h == 720 {
+                s.shot(out, &format!("narrow-{key}")).await;
+            }
+        }
+        s.page("light").await;
+        s.shot(out, &format!("small-{w}x{h}")).await;
+    }
+    s.size(980, 720).await;
+    s.page("light").await;
+    s.tabs()[0].grab_focus();
+    let mut seen = vec![];
+    for _ in 0..60 {
+        win.child_focus(gtk::DirectionType::TabForward);
+        if let Some(f) = gtk::prelude::GtkWindowExt::focus(&win) {
+            if seen.contains(&f) {
+                break;
+            }
+            seen.push(f);
+        }
+    }
+    r.is(
+        seen.iter().filter(|w| w.has_css_class("cw-drop")).count() >= 12,
+        &format!("Tab reaches the colours ({} stops)", seen.len()),
+    );
+    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceLight);
+    for key in ["light", "buttons", "profiles"] {
+        s.page(key).await;
+        s.shot(out, &format!("lightmode-{key}")).await;
+    }
+    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::PreferDark);
+    let set = gtk::Settings::default().unwrap();
+    set.set_gtk_enable_animations(false);
+    s.page("light").await;
+    let tiles: Vec<gtk::ToggleButton> =
+        all::<gtk::ToggleButton>(&win).into_iter().filter(|b| b.has_css_class("cw-effect")).collect();
+    tiles[1].set_active(true);
+    wait(200).await;
+    s.ui.mouse.animate();
+    r.is(!s.ui.mouse.is_animating(), "with animations off the drawing keeps still");
+    set.set_gtk_enable_animations(true);
+    s.ui.mouse.animate();
+    r.is(s.ui.mouse.is_animating(), "with animations on it breathes");
+
+    // closing right after a change must not lose it
+    s.page("pointer").await;
+    all::<gtk::Scale>(&win).remove(0).set_value(-0.75);
+    win.close();
+    r.is(s.stored()["*"]["speed"] == -0.75, "a change made just before closing is kept");
+}
+
+async fn gaming(app: &adw::Application, r: &Report, out: &Path) {
+    let s = Scene::open(app, Kind::Gaming).await;
+    let win = s.ui.window.clone();
+    s.shot(out, "gaming-light").await;
+    let tiles: Vec<gtk::ToggleButton> =
+        all::<gtk::ToggleButton>(&win).into_iter().filter(|b| b.has_css_class("cw-effect")).collect();
+    r.is(tiles.len() == 3 && tiles[2].is_active(), "the mouse's own effects are listed, the stored one chosen");
+    tiles[1].set_active(true);
+    wait(1000).await;
+    r.is(s.log.take() == ["save #24d3e6 100% on Colour cycle"], "a hardware effect is stored in the mouse");
+    r.is(texts(&win).contains("72 %"), "the battery is shown");
+    s.page("pointer").await;
+    button(&win, "1600").emit_clicked();
+    wait(700).await;
+    r.is(s.log.take() == ["dpi 1600"], "a DPI preset is set");
+    all::<gtk::DropDown>(&win)[0].set_selected(1);
+    wait(200).await;
+    r.is(s.log.take() == ["rate 250"], "the report rate is set");
+    s.shot(out, "gaming-pointer").await;
+    s.ui.pick_mouse("office-mouse");
+    wait(400).await;
+    r.is(
+        s.ui.hw.borrow().as_ref().is_some_and(|h| h.info.name == "Office Mouse"),
+        "picking a mouse picks its hardware too",
+    );
+    all::<gtk::Scale>(&win)[0].set_value(0.5);
+    wait(500).await;
+    let st = s.stored();
+    r.is(st["office-mouse"]["speed"] == 0.5 && st["*"]["speed"] == -0.2, "a mouse can have its own speed");
+    s.page("light").await;
+    r.is(texts(&win).contains("no light to control"), "a mouse without light says so");
+    s.close().await;
+}
+
+async fn states(app: &adw::Application, r: &Report, out: &Path) {
+    let want = [
+        (Kind::NoMouse, "No mouse found", "state-no-mouse"),
+        (Kind::NoLight, "No lighting support for this mouse", "state-no-light"),
+        (Kind::ReadOnly, "No permission to change the light", "state-no-permission"),
+    ];
+    for (k, text, file) in want {
+        let s = Scene::open(app, k).await;
+        r.is(texts(&s.ui.window).contains(text), &format!("{k:?}: {text}"));
+        s.shot(out, file).await;
+        s.close().await;
+    }
+    let s = Scene::open(app, Kind::NoDesktop).await;
+    s.page("pointer").await;
+    r.is(texts(&s.ui.window).contains("This desktop isn't supported here"), "an unsupported desktop is explained");
+    s.shot(out, "state-no-desktop").await;
+    s.close().await;
+}
+
+fn main() {
+    let Some(out) = std::env::var_os("CLICKWELL_UI_TEST").map(PathBuf::from) else {
+        println!("skipped: run tests/ui/run.sh");
+        return;
+    };
+    std::fs::create_dir_all(&out).unwrap();
+    let app = adw::Application::builder()
+        .application_id("io.github.dork40.ClickwellTest")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    let failed = Rc::new(Cell::new(u32::MAX));
+    let f = failed.clone();
+    app.connect_activate(move |app| {
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::PreferDark);
+        let (app, hold, out, f) = (app.clone(), app.hold(), out.clone(), f.clone());
+        glib::spawn_future_local(async move {
+            let r = Report(Cell::new(0));
+            haste(&app, &r, &out).await;
+            gaming(&app, &r, &out).await;
+            states(&app, &r, &out).await;
+            f.set(r.0.get());
+            drop(hold);
+            app.quit();
+        });
+    });
+    app.run_with_args(&[] as &[&str]);
+    println!("{} failed", failed.get());
+    std::process::exit(i32::from(failed.get() != 0));
+}

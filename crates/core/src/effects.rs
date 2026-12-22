@@ -7,9 +7,10 @@
 
 use crate::Rgb;
 use crate::ctx::Ctx;
+use crate::devices::{Info, Light};
 use crate::hyperx::{self, parse_hex};
-use crate::pyjson::{Map, int, num, text};
-use crate::settings::{read_map, update};
+use crate::pyjson::{Map, dumps, int, num, text};
+use crate::settings::{read_map, update, write_atomic};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -35,6 +36,54 @@ pub fn with_defaults(d: &Map) -> Map {
 
 pub fn load_light(ctx: &Ctx) -> Map {
     with_defaults(&read_map(&light_file(ctx)).unwrap_or_default())
+}
+
+/// One mouse's saved light: lighting.json for the built-in driver, else its entry in
+/// hardware.json.
+pub fn stored(ctx: &Ctx, info: &Info) -> Map {
+    let m = match info.native() {
+        true => read_map(&light_file(ctx)),
+        false => read_map(&hardware_file(ctx)).and_then(|m| m.get(&info.id)?.as_object().cloned()),
+    };
+    let v = json!({"color": "ffffff", "brightness": 100, "effect": "solid"});
+    let mut out = v.as_object().cloned().unwrap_or_default();
+    update(&mut out, &m.unwrap_or_default());
+    out
+}
+
+fn hardware_file(ctx: &Ctx) -> PathBuf {
+    ctx.dir().join("hardware.json")
+}
+
+pub fn store(ctx: &Ctx, info: &Info, light: &Map) -> std::io::Result<()> {
+    if info.native() {
+        return write_atomic(&light_file(ctx), &dumps(&light.clone().into()));
+    }
+    let mut all = read_map(&hardware_file(ctx)).unwrap_or_default();
+    all.insert(info.id.clone(), light.clone().into());
+    write_atomic(&hardware_file(ctx), &dumps(&all.into()))
+}
+
+/// The same light with a new colour; the software effect and power-profile parts are kept.
+pub fn with_light(old: &Map, l: &Light) -> Map {
+    let keep = |k: &str| k.starts_with("soft_") || k == "power";
+    let mut m: Map = old.iter().filter(|(k, _)| keep(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    m.insert("color".into(), hyperx::hex(l.rgb).into());
+    m.insert("brightness".into(), l.brightness.into());
+    m.insert("effect".into(), if l.on { "solid" } else { "off" }.into());
+    if let Some(e) = &l.effect {
+        m.insert("mode".into(), e.clone().into());
+    }
+    m
+}
+
+pub fn as_light(m: &Map) -> Light {
+    Light {
+        rgb: colour(m),
+        brightness: int(m.get("brightness")).clamp(5, 100),
+        effect: Some(text(m.get("mode")).to_owned()).filter(|e| !e.is_empty()),
+        on: text(m.get("effect")) != "off",
+    }
 }
 
 pub fn soft_wanted(light: &Map) -> bool {

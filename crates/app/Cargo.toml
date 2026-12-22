@@ -5,12 +5,25 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[[bin]]
+name = "clickwell-rs-window"
+path = "src/main.rs"
+
+[[test]]
+name = "window"
+harness = false
+
 [lints]
 workspace = true
 
 [dependencies]
 adw = { version = "0.9.2", package = "libadwaita", features = ["v1_5"] }
+async-channel = "2.5.0"
 clickwell-core = { path = "../core" }
 gdk-pixbuf = "0.22.11"
 gtk = { version = "0.11.5", package = "gtk4", features = ["v4_14"] }
 serde_json = "1.0.157"
+
+[dev-dependencies]
+clickwell-core = { path = "../core", features = ["fakes"] }
+tempfile = "3.27.0"

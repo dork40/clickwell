@@ -130,3 +130,14 @@ pub fn apply_filter(ctx: &Ctx, state: &Map) {
         systemctl(ctx, &["try-restart", OLD_FILTER]);
     }
 }
+
+/// Stop the filter for a moment, so a save to the mouse can't meet its live frames.
+/// [`apply_filter`] starts it again.
+pub fn pause_filter(ctx: &Ctx) {
+    if !disabled(ctx) {
+        systemctl(ctx, &["stop", &Service::Filter.unit()]);
+        if crate::trial() {
+            systemctl(ctx, &["stop", OLD_FILTER]);
+        }
+    }
+}

@@ -1,0 +1,27 @@
+@define-color cw_bg #f3f0e8;
+@define-color cw_stage #e6e5db;
+@define-color cw_surface #fdfbf6;
+@define-color cw_hover #ebe7dc;
+@define-color cw_line rgba(27, 44, 49, 0.14);
+@define-color cw_trough #cfd3cb;
+@define-color cw_text #1b2c31;
+@define-color cw_dim #4f6266;
+@define-color cw_accent #b2591f;
+@define-color cw_accent_text #944512;
+@define-color cw_warn #9c2f14;
+
+.cw-window, .cw-window dialog, .cw-window popover {
+  --accent-bg-color: #b2591f;
+  --accent-fg-color: #ffffff;
+  --accent-color: #944512;
+  --window-bg-color: #f3f0e8;
+  --window-fg-color: #1b2c31;
+  --view-bg-color: #f3f0e8;
+  --view-fg-color: #1b2c31;
+  --card-bg-color: #fdfbf6;
+  --card-fg-color: #1b2c31;
+  --dialog-bg-color: #f7f5ee;
+  --dialog-fg-color: #1b2c31;
+  --popover-bg-color: #fdfbf6;
+  --popover-fg-color: #1b2c31;
+}

@@ -15,6 +15,7 @@ pub mod fakes;
 pub mod filter;
 pub mod health;
 pub mod hyperx;
+pub mod keep;
 mod keys_table;
 #[cfg(test)]
 mod parity_tests;
@@ -25,6 +26,7 @@ pub mod pyjson;
 pub mod remap;
 pub mod sens;
 pub mod settings;
+pub mod status;
 mod sys;
 #[cfg(test)]
 mod tests;

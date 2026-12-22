@@ -158,11 +158,13 @@ pub fn effective(state: &Map, p: &Profiles, name: Option<&str>) -> Map {
 pub struct Applier {
     backend: Box<dyn Backend>,
     applied: Option<Option<String>>,
+    /// The colour of the profile that is on. It is only shown, never stored in the mouse.
+    pub light: Option<Light>,
 }
 
 impl Applier {
     pub fn new(backend: Box<dyn Backend>) -> Self {
-        Applier { backend, applied: None }
+        Applier { backend, applied: None, light: None }
     }
 
     /// `dev` is asked for only when the profile needs the mouse itself (DPI, lighting).
@@ -182,7 +184,8 @@ impl Applier {
         let own = name.as_deref().map(|n| p.settings(n)).unwrap_or_default();
         self.applied = Some(name);
         let want = [own.get("dpi"), p.0.get("base_dpi")].into_iter().map(int).find(|d| *d > 0);
-        let light = own.get("light").and_then(Value::as_object);
+        let light = own.get("light").and_then(Value::as_object).map(as_light);
+        self.light = light.clone();
         if want.is_none() && light.is_none() {
             return done;
         }
@@ -201,7 +204,7 @@ fn hardware(
     dev: &mut dyn Device,
     own_dpi: bool,
     want: Option<i64>,
-    light: Option<&Map>,
+    light: Option<Light>,
 ) -> Result<(), String> {
     let caps = dev.info().caps;
     if let Some(want) = want.filter(|_| caps.dpi) {
@@ -215,10 +218,14 @@ fn hardware(
         dev.set_dpi(want as u32)?;
     }
     if let Some(l) = light.filter(|_| caps.lighting) {
-        let c = |i: usize| l.get("rgb").and_then(|v| v[i].as_u64()).map_or(255, |v| v.min(255) as u8);
-        let brightness = l.get("brightness").map_or(100, |b| int(Some(b)));
-        let effect = Some(text(l.get("effect")).to_owned()).filter(|e| !e.is_empty());
-        dev.set_light(&Light { rgb: (c(0), c(1), c(2)), brightness, effect, on: true }, false)?;
+        dev.set_light(&l, false)?;
     }
     Ok(())
+}
+
+fn as_light(l: &Map) -> Light {
+    let c = |i: usize| l.get("rgb").and_then(|v| v[i].as_u64()).map_or(255, |v| v.min(255) as u8);
+    let brightness = l.get("brightness").map_or(100, |b| int(Some(b)));
+    let effect = Some(text(l.get("effect")).to_owned()).filter(|e| !e.is_empty());
+    Light { rgb: (c(0), c(1), c(2)), brightness, effect, on: true }
 }

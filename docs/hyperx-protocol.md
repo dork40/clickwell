@@ -16,7 +16,9 @@ are used by Clickwell.
   `bRequest=0x09` (SET_REPORT), `wValue=0x0300` (Feature, report ID 0),
   `wIndex=3`, `wLength=64`. The 64 data bytes have no report-ID prefix.
 * Clickwell sends these with the usbfs `USBDEVFS_CONTROL` ioctl on
-  `/dev/bus/usb/BBB/DDD`; the kernel claims interface 3 for the call automatically.
+  `/dev/bus/usb/BBB/DDD`; interface 3 is claimed
+  for each sequence and released after it (no driver is detached; a second program gets
+  EBUSY and waits, so a frame never lands inside a save).
   The udev rule `data/70-clickwell-hyperx.rules` (`TAG+="uaccess"`) gives the
   logged-in user access.
 
@@ -58,6 +60,10 @@ The mouse echoes each `04 xx` command with status byte `[3]=01`.
 
 Verified on the real mouse: Clickwell's save gets byte-identical replies to
 NGENUITY's for the same colour, and the effect checksum changes with the colour.
+
+Cost, measured on the real mouse: a transfer takes about 3 ms, 5 ms during a save. So a direct frame is
+about 8 ms and a save 0.6 s or more, spread evenly over its 208 transfers: there is no single slow
+step to leave out. The pointer was reported to stop during it, so save only while the mouse rests.
 
 ## Other traffic seen (not used by Clickwell)
 

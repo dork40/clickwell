@@ -43,6 +43,41 @@ pub fn usb_control(dev: &File, setup: Setup, buf: &mut [u8]) -> io::Result<usize
     if n < 0 { Err(io::Error::last_os_error()) } else { Ok(n as usize) }
 }
 
+const fn usbdevfs_int(nr: u64) -> u64 {
+    (2 << 30) | ((size_of::<libc::c_uint>() as u64) << 16) | ((b'U' as u64) << 8) | nr
+}
+/// `USBDEVFS_CLAIMINTERFACE` and `USBDEVFS_RELEASEINTERFACE`.
+pub const USBDEVFS_CLAIM: [u64; 2] = [usbdevfs_int(15), usbdevfs_int(16)];
+
+/// One interface of a USB device, ours alone until dropped. It never detaches a driver: an
+/// interface that has one gives `ResourceBusy`, as does one claimed by another program.
+pub struct Claim<'a>(&'a File, libc::c_uint);
+
+impl Claim<'_> {
+    pub fn take(dev: &File, interface: u32) -> io::Result<Claim<'_>> {
+        let c = Claim(dev, interface);
+        match c.ioctl(USBDEVFS_CLAIM[0]) {
+            Err(e) => {
+                std::mem::forget(c); // not ours, so there is nothing to give back
+                Err(e)
+            }
+            Ok(()) => Ok(c),
+        }
+    }
+
+    fn ioctl(&self, request: u64) -> io::Result<()> {
+        // SAFETY: both requests read one unsigned int, which lives in `self` for the whole call.
+        let r = unsafe { libc::ioctl(self.0.as_raw_fd(), request as libc::Ioctl, &raw const self.1) };
+        if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    }
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        let _ = self.ioctl(USBDEVFS_CLAIM[1]);
+    }
+}
+
 /// Have the kernel end this process with SIGALRM in `seconds` (0 cancels). The filter arms it
 /// around each batch of events, so even a hang gives the real mouse back.
 pub fn alarm(seconds: u32) {

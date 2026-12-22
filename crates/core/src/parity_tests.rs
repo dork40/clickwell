@@ -3,7 +3,7 @@
 
 use crate::backends::{self, Backend, Gnome, Hyprland, Kde, Sway, X11};
 use crate::ctx::Ctx;
-use crate::debounce::{ClickLock, Lockout, norm};
+use crate::debounce::{ClickLock, norm};
 use crate::devices::openrgb::{Client, Controller, OpenRgbMouse, parse_controller};
 use crate::devices::{Device, Light, ratbag, same_mouse};
 use crate::fakes::{self, FakeHost};
@@ -190,25 +190,8 @@ fn hyperx_is_found_by_usb_id() {
 }
 
 #[test]
-fn debounce_and_click_lock_decide_the_same() {
+fn click_lock_decides_the_same() {
     let f = fixture!("input");
-    for run in arr(&f["lockout"]) {
-        let mut l = Lockout::new(run["ms"].as_i64().unwrap());
-        for (i, st) in arr(&run["steps"]).iter().enumerate() {
-            let t = st[1].as_f64().unwrap();
-            if st[0] == "expire" {
-                let mut want: Vec<_> = arr(&st[2])
-                    .iter()
-                    .map(|x| (x[0].as_u64().unwrap() as u16, x[1].as_i64().unwrap() as i32))
-                    .collect();
-                want.sort_unstable(); // two buttons due at once: the order is free
-                assert_eq!(l.expire(t), want, "step {i}");
-            } else {
-                let (c, v) = (st[2].as_u64().unwrap() as u16, st[3].as_i64().unwrap() as i32);
-                assert_eq!(json!(l.feed(c, v, t)), st[4], "step {i}");
-            }
-        }
-    }
     for run in arr(&f["clicklock"]) {
         let mut l = ClickLock::new(run["ms"].as_i64().unwrap());
         for st in arr(&run["steps"]) {
@@ -479,9 +462,6 @@ fn import_checks_match() {
     let f = fixture!("misc");
     for c in arr(&f["transfer"]) {
         same_result(transfer::validate(&c[0]).map(|m| transfer::summary(&m).into()), &c[1], &c[0]);
-    }
-    for c in arr(&f["dbl_notes"]) {
-        assert_eq!(dblclick::note(s(&c[0])), s(&c[1]));
     }
 }
 

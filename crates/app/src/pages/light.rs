@@ -8,7 +8,7 @@ use clickwell_core::Rgb;
 use clickwell_core::effects::{hsv_to_rgb, rgb_to_hsv};
 use clickwell_core::hyperx::{hex, parse_hex, scale as dimmed};
 use clickwell_core::units::{self, Running, Service};
-use clickwell_core::{power, wallpaper};
+use clickwell_core::{keep, power, wallpaper};
 use gtk::{gdk, glib};
 use serde_json::json;
 use std::cell::{Cell, RefCell};
@@ -138,6 +138,8 @@ fn colour_section(ui: &Rc<Ui>) -> gtk::Box {
     exact.append(&more);
     b.append(&exact);
 
+    b.append(&kept(ui));
+
     let me = ui.clone();
     on.connect_active_notify(move |s| me.change_light(|l| l.on = s.is_active()));
     // the hue to keep showing while the colour is white or grey
@@ -166,6 +168,38 @@ fn colour_section(ui: &Rc<Ui>) -> gtk::Box {
         }
     });
     b
+}
+
+/// Says whether the colour is in the mouse already, and why not.
+fn kept(ui: &Rc<Ui>) -> gtk::Label {
+    let l = dim("");
+    l.set_margin_top(12);
+    l.set_visible(false);
+    let (out, looking) = (l.clone(), Rc::new(Cell::new(false)));
+    ui.on_news(move |ui, n| {
+        if !matches!(n, News::Light | News::Hardware) || !ui.lit().is_some_and(|i| i.native()) {
+            return out.set_visible(out.is_visible() && ui.lit().is_some_and(|i| i.native()));
+        }
+        if looking.get() || (n == News::Hardware && keep::pending(ui.ctx()).is_none()) {
+            return;
+        }
+        looking.set(true);
+        out.set_visible(true);
+        out.set_label(
+            "On the mouse now. It is stored for good once the mouse rests for 3 seconds, so nothing stutters.",
+        );
+        let (me, out, looking) = (Rc::downgrade(ui), out.clone(), looking.clone());
+        // the first look comes after the choice was written down
+        glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
+            if me.upgrade().is_some_and(|ui| keep::pending(ui.ctx()).is_some()) {
+                return glib::ControlFlow::Continue;
+            }
+            looking.set(false);
+            out.set_label("Stored in the mouse. It keeps this colour on any computer.");
+            glib::ControlFlow::Break
+        });
+    });
+    l
 }
 
 fn brightness_section(ui: &Rc<Ui>) -> gtk::Box {

@@ -3,7 +3,7 @@
 use super::{Caps, Device, Info, Light};
 use crate::Res;
 use crate::ctx::Ctx;
-use crate::hyperx::{self, Usb, Wire};
+use crate::hyperx::{self, Wire};
 
 pub struct HyperXHaste {
     info: Info,
@@ -38,6 +38,10 @@ impl Device for HyperXHaste {
 }
 
 fn node(ctx: &Ctx) -> Option<std::path::PathBuf> {
+    #[cfg(feature = "fakes")]
+    if !ctx.var("CLICKWELL_TEST_WIRE").is_empty() {
+        return Some(ctx.var("CLICKWELL_TEST_WIRE").into());
+    }
     // for trying things out without any chance of writing to a mouse
     ctx.var("CLICKWELL_NO_HARDWARE").is_empty().then(|| hyperx::find_device(&ctx.root)).flatten()
 }
@@ -50,5 +54,5 @@ pub fn probe(ctx: &Ctx) -> Vec<Box<dyn Device>> {
     let Some(path) = node(ctx) else { return vec![] };
     let rw = rustix::fs::Access::READ_OK | rustix::fs::Access::WRITE_OK;
     let writable = rustix::fs::access(&path, rw).is_ok();
-    vec![Box::new(HyperXHaste::new(Box::new(Usb { root: ctx.root.clone() }), writable))]
+    vec![Box::new(HyperXHaste::new(hyperx::open(ctx), writable))]
 }

@@ -17,7 +17,8 @@ Without a command, opens the window.
   --toggle [NAME]        flip a profile (default: gaming), print 1 or 0
   --status [NAME]        print 1 if that profile is switched on, else 0
   --power-state NAME     show the colour of quiet, balanced, performance, game or turbo; auto to stop
-  --light RRGGBB [%]     set and save the colour of a HyperX Pulsefire Haste; --light off
+  --light RRGGBB [%]     colour of a HyperX Pulsefire Haste; --light off. Shown at once,
+                         stored in the mouse once it has been still for 3 seconds
   --battery [--waybar]   battery levels as JSON
   --health               check that everything Clickwell needs is there
   --export FILE          save every setting to one file
@@ -25,6 +26,7 @@ Without a command, opens the window.
   --apply                apply the saved settings again
   --daemon               background mode: per-app profiles, tray icon
   --filter               click filter: debounce, click-lock, button remaps
+  --store-light          store a colour that isn't in the mouse yet (runs by itself)
   --version, --help";
 
 fn fail(code: i32, e: impl std::fmt::Display) -> i32 {
@@ -87,8 +89,12 @@ fn light(ctx: &Ctx, colour: Option<&str>, percent: Option<&str>) -> i32 {
         return fail(1, "HyperX Pulsefire Haste not connected");
     };
     let l = devices::Light { rgb, brightness, ..Default::default() };
-    match dev.set_light(&l, false).and_then(|()| dev.set_light(&l, true)) {
-        Ok(()) => 0,
+    let noted = || keep::queue(ctx, hyperx::scale(rgb, brightness)).map_err(|e| e.to_string());
+    match dev.set_light(&l, false).and_then(|()| noted()) {
+        Ok(()) => {
+            keep::store_soon(ctx);
+            0
+        }
         Err(e) => fail(1, e),
     }
 }
@@ -151,6 +157,8 @@ fn main() {
         let import = !has("--export");
         let flag = if import { "--import" } else { "--export" };
         transfer_cli(&ctx, import, after(flag, 1), has("--yes"))
+    } else if has("--store-light") {
+        keep::run(&ctx)
     } else if has("--light") {
         light(&ctx, after("--light", 1), after("--light", 2))
     } else if has("--apply") {

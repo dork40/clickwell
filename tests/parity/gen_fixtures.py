@@ -146,17 +146,6 @@ def hyperx_packets():
 
 # ------------------------------------------------------------------ debounce / click-lock / remap
 def input_logic():
-    runs = []
-    for ms in (0, 5, 20, 55):
-        lk, t, steps = debounce.Lockout(ms), 0.0, []
-        for _ in range(300):
-            t = round(t + rnd.choice([0.0005, 0.001, 0.004, 0.012, 0.03, 0.09]), 4)
-            if rnd.random() < 0.3:
-                steps.append(["expire", t, [list(x) for x in lk.expire(t)]])
-            else:
-                c, v = rnd.choice([0x110, 0x110, 0x111, 0x113]), rnd.randrange(2)
-                steps.append(["feed", t, c, v, lk.feed(c, v, t)])
-        runs.append({"ms": ms, "steps": steps})
     locks = []
     for ms in (0, 300, 1000):
         cl, t, v, steps = debounce.ClickLock(ms), 0.0, 0, []
@@ -188,7 +177,7 @@ def input_logic():
             ("Other One", "usb-y"), ("Other", "bt"), ("HP, Inc HyperX Pulsefire Haste", "usb-z")]
     names = ["HP, Inc HyperX Pulsefire Haste", "Logitech G502 / X", "  Ünïcode Mäuse 3000! ", "a_b"]
     write("input", {
-        "lockout": runs, "clicklock": locks,
+        "clicklock": locks,
         "combos": [[c, attempt(remap.parse_combo, c)] for c in combos],
         "macros": [[m, attempt(lambda m: [[a, b, ] for a, b in remap.macro_events(remap.parse_macro(m))], m)] for m in macros],
         "validate": [[a, attempt(remap.validate, a)] for a in acts], "describe": [[a, remap.describe(a)] for a in acts],
@@ -336,8 +325,7 @@ def rest():
         "note": windows.unsupported_note({"XDG_CURRENT_DESKTOP": "KDE"}),
         "battery": [[b, battery.icon(b), json.dumps(battery.waybar([b]))] for b in bats],
         "battery_none": json.dumps(battery.waybar([])),
-        "sens": maths, "polling": polls, "transfer": [[x, val(x)] for x in bad],
-        "dbl_notes": [[n, dblclick.note(n)] for n in ("GNOME", "KDE Plasma", "Hyprland")]})
+        "sens": maths, "polling": polls, "transfer": [[x, val(x)] for x in bad]})
 
 
 def power():

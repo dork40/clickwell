@@ -58,21 +58,84 @@ fn movement_passes_untouched() {
     assert_eq!(l.deadline(), None);
 }
 
+/// Physical edges as (ms, value) in, what the desktop gets as (ms, value) out.
+fn clicks(debounce: i64, edges: &[(i32, i32)]) -> (Vec<(i32, i32)>, Logic) {
+    let mut l = logic(debounce, 0, json!({}));
+    let (mut out, mut i) = (vec![], 0);
+    for ms in 0..1000 {
+        let t = f64::from(ms) / 1000.0;
+        let mut got = tick(&mut l, t + 1e-6);
+        while i < edges.len() && edges[i].0 == ms {
+            got.extend(feed(&mut l, (1, LEFT, edges[i].1), t));
+            i += 1;
+        }
+        out.extend(got.iter().filter(|e| e.0 == 1).map(|e| (ms, e.2)));
+    }
+    (out, l)
+}
+
 #[test]
-fn chatter_is_dropped_and_a_quick_release_arrives_late() {
-    let mut l = logic(20, 0, json!({}));
-    assert_eq!(feed(&mut l, (1, LEFT, 1), 0.0), [(1, LEFT, 1)]);
-    assert_eq!(feed(&mut l, (1, LEFT, 0), 0.005), []);
-    assert_eq!(l.deadline(), Some(0.02));
-    assert_eq!(tick(&mut l, 0.02), [(1, LEFT, 0), SYN]);
+fn a_worn_switch_gives_one_click() {
+    // bounces at both ends, and the contact opening in the middle of the click
+    let worn = [(0, 1), (2, 0), (3, 1), (80, 0), (85, 1), (150, 0), (159, 1), (200, 0), (202, 1), (203, 0)];
+    let (out, l) = clicks(12, &worn);
+    assert_eq!(out, [(0, 1), (228, 0)]);
+    assert_eq!((l.clicks, l.passed, l.stopped()), (5, 1, 4));
+    assert!((l.last_gap().unwrap() - 0.002).abs() < 1e-9);
+}
+
+#[test]
+fn clicks_further_apart_than_the_time_all_count() {
+    let fast = [(0, 1), (40, 0), (90, 1), (130, 0), (180, 1), (220, 0)];
+    assert_eq!(clicks(12, &fast).0, [(0, 1), (52, 0), (90, 1), (142, 0), (180, 1), (232, 0)]);
+    let (out, l) = clicks(80, &fast); // 50 ms apart: one long click
+    assert_eq!((out, l.stopped()), (vec![(0, 1), (300, 0)], 2));
+}
+
+/// Without this a debounce of 5 ms would be worse than none: libinput's own 25 ms don't apply to
+/// a virtual mouse.
+#[test]
+fn never_weaker_than_the_desktops_own_debounce() {
+    for ms in [0, 5] {
+        let (out, l) = clicks(ms, &[(0, 1), (4, 0), (22, 1), (100, 0), (118, 1), (120, 0)]);
+        assert_eq!(out, [(0, 1), (100 + ms as i32, 0)], "{ms}");
+        assert_eq!(l.stopped(), 2);
+    }
+    // a real press that soon is only late, not lost
+    assert_eq!(clicks(5, &[(0, 1), (100, 0), (118, 1), (200, 0)]).0, [(0, 1), (105, 0), (125, 1), (205, 0)]);
 }
 
 #[test]
 fn a_remapped_button_is_debounced_too() {
     let mut l = logic(20, 0, json!({"BTN_SIDE": {"type": "button", "code": "BTN_MIDDLE"}}));
     assert_eq!(feed(&mut l, (1, SIDE, 1), 0.0), [(1, MIDDLE, 1)]);
-    assert_eq!(feed(&mut l, (1, SIDE, 0), 0.01), []);
-    assert_eq!(tick(&mut l, 0.03), [(1, MIDDLE, 0), SYN]);
+    assert_eq!(feed(&mut l, (1, SIDE, 0), 0.05), []);
+    assert_eq!(l.deadline(), Some(0.07));
+    assert_eq!(tick(&mut l, 0.07), [(1, MIDDLE, 0), SYN]);
+}
+
+#[test]
+fn settings_change_while_a_button_is_held() {
+    let side = |k: &str| json!({"BTN_SIDE": {"type": "key", "keys": k}});
+    let rules = |d, c, r: Value| Rules { debounce_ms: d, click_lock_ms: c, remap: map(r) };
+    let (a, b) = (rules(5, 300, side("a")), rules(60, 0, side("b")));
+    let mut l = Logic::new(&a);
+    feed(&mut l, (1, LEFT, 1), 0.0);
+    feed(&mut l, (1, LEFT, 0), 0.5);
+    assert_eq!(tick(&mut l, 0.6), [SYN]); // click-lock keeps it down
+    feed(&mut l, (1, SIDE, 1), 1.0);
+    let mut out = vec![];
+    l.update(&a, &b, &mut out);
+    assert_eq!(out, [(1, 30, 0), (1, LEFT, 0), SYN]); // nothing stays behind
+    feed(&mut l, (1, SIDE, 0), 1.1);
+    tick(&mut l, 1.2);
+    assert_eq!(feed(&mut l, (1, SIDE, 1), 1.5), [(1, 48, 1)]);
+    // only another time: a held button isn't touched
+    let (c, mut out) = (rules(9, 0, side("b")), vec![]);
+    l.update(&b, &c, &mut out);
+    assert_eq!(out, []);
+    feed(&mut l, (1, SIDE, 0), 1.6);
+    assert_eq!(l.deadline(), Some(1.609));
 }
 
 #[test]
@@ -81,6 +144,7 @@ fn stopping_releases_everything_it_holds() {
     feed(&mut l, (1, SIDE, 1), 0.0);
     feed(&mut l, (1, LEFT, 1), 0.0);
     assert_eq!(feed(&mut l, (1, LEFT, 0), 1.0), []); // click-lock keeps it down
+    assert_eq!(l.deadline(), None);
     let mut out = vec![];
     l.release(&mut out);
     assert_eq!(out, [(1, 29, 0), (1, 46, 0), (1, LEFT, 0), SYN]);
@@ -109,7 +173,8 @@ fn lost_events_never_leave_a_button_down() {
         let mut out = vec![];
         l.resync(LEFT, 0, 1.0, &mut out); // the release was in the part the kernel dropped
         l.resync(SIDE, 0, 1.0, &mut out);
-        assert_eq!(out, [(1, LEFT, 0)]);
+        l.tick(1.1, &mut out);
+        assert_eq!(out.iter().filter(|e| **e != SYN).collect::<Vec<_>>(), [&(1, LEFT, 0)]);
     }
 }
 
@@ -386,8 +451,111 @@ fn the_colour_follows_the_power_profile() {
     d.poll();
     power::push(&ctx, "auto").unwrap();
     d.poll();
-    let save = |c: &str| format!("save #{c} 100% on");
-    assert_eq!(log.take(), [save("3584e4"), save("00ff00"), save("e01b24"), save("00ff00")]);
+    let show = |c: &str| format!("show #{c} 100% on");
+    assert_eq!(log.take(), [show("3584e4"), show("00ff00"), show("e01b24"), show("00ff00")]);
+    assert_eq!(keep::pending(&ctx), Some((0, 255, 0))); // stored when the mouse rests
+}
+
+/// A HyperX forgets a shown colour after a few seconds.
+#[test]
+fn a_profiles_colour_stays_while_the_profile_is_on() {
+    let (_d, ctx, _) = temp(&[]);
+    let p =
+        json!({"profiles": {"G": {"classes": ["x"], "settings": {"light": {"rgb": [255, 0, 0]}}}}, "manual": null});
+    Profiles::from_map(map(p)).save(&ctx).unwrap();
+    let log = Log::default();
+    let l = log.clone();
+    let mut d = Daemon::new(&ctx, Box::new(Unsupported), Box::new(move || Some(haste(&l))));
+    d.on_focus("x".into());
+    d.poll();
+    d.poll();
+    assert_eq!(log.take(), ["show #ff0000 100% on"; 3]);
+    keep::queue(&ctx, (0, 0, 255)).unwrap();
+    d.poll(); // a colour being chosen right now goes first
+    d.on_focus("y".into());
+    d.poll();
+    assert_eq!(log.take(), Vec::<String>::new());
+}
+
+#[test]
+fn a_colour_is_stored_once_and_only_while_nobody_uses_the_mouse() {
+    use keep::{Act, Plan};
+    let (red, blue) = ((255, 0, 0), (0, 0, 255));
+    // seconds since the last touch, over time; the choice changes to blue at 4 s
+    let run = |still: &dyn Fn(f64) -> Option<f64>, playing: bool| {
+        let (mut p, mut out) = (Plan::default(), vec![]);
+        for i in 0..200 {
+            let t = f64::from(i) * 0.2;
+            let act = p.next(t, if t < 4.0 { red } else { blue }, still(t), playing);
+            if act != Act::Wait {
+                out.push((i, act));
+            }
+            if act == Act::Store {
+                break;
+            }
+        }
+        out
+    };
+    let last = |v: &[(i32, Act)]| *v.last().unwrap();
+    // moving all the time: never stored, shown again every 2 s
+    let out = run(&|_| Some(0.0), false);
+    assert!(out.iter().all(|x| x.1 == Act::Show) && (15..=21).contains(&out.len()), "{out:?}");
+    // still since 10 s: stored 3 s later, once
+    let out = run(&|t| Some((t - 10.0).max(0.0)), false);
+    assert_eq!((last(&out), out.iter().filter(|x| x.1 == Act::Store).count()), ((65, Act::Store), 1));
+    // still the whole time: the choice has to settle first
+    assert_eq!(last(&run(&|t| Some(t + 60.0), false)), (10, Act::Store));
+    // no way to know: 10 s after the last change
+    assert_eq!(last(&run(&|_| None, false)), (70, Act::Store));
+    // an effect is playing: it isn't painted over
+    assert_eq!(run(&|t| Some((t - 10.0).max(0.0)), true), [(65, Act::Store)]);
+}
+
+#[test]
+fn an_unsaved_colour_survives_and_a_later_choice_wins() {
+    let (_d, ctx, host) = temp(&[]);
+    keep::store_soon(&ctx);
+    assert_eq!(keep::pending(&ctx), None);
+    keep::queue(&ctx, (1, 2, 3)).unwrap();
+    keep::store_soon(&ctx);
+    assert_eq!(host.take(), Vec::<Vec<String>>::new()); // no such mouse here
+    let usb = ctx.root.join("sys/bus/usb/devices/3-1");
+    std::fs::create_dir_all(&usb).unwrap();
+    for (k, v) in [("idVendor", "03f0"), ("idProduct", "0f8f"), ("busnum", "3"), ("devnum", "2")] {
+        std::fs::write(usb.join(k), v).unwrap();
+    }
+    keep::store_soon(&ctx);
+    assert_eq!(host.take()[0][1], "--store-light");
+    // it is at work: no second one
+    let _busy = status::Lock::take(&status::runtime(&ctx, "clickwell-light.lock")).unwrap();
+    keep::store_soon(&ctx);
+    assert_eq!(host.take(), Vec::<Vec<String>>::new());
+    assert_eq!(keep::pending(&ctx), Some((1, 2, 3)));
+    // the Python window chose something since
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    settings::write_atomic(&effects::light_file(&ctx), "{\"color\": \"ff0000\", \"brightness\": 50}").unwrap();
+    assert_eq!(keep::pending(&ctx), Some((128, 0, 0)));
+}
+
+#[test]
+fn the_filters_numbers_reach_the_window() {
+    let (_d, ctx, _) = temp(&[]);
+    assert_eq!(status::read(&ctx), None);
+    let m = status::Mouse {
+        name: "M \"1\"".into(),
+        held: true,
+        debounce_ms: 12,
+        clicks: 9,
+        passed: 7,
+        stopped: 2,
+        last_gap_ms: Some(4.5),
+    };
+    let s = status::Status { mice: vec![m], error: Some("no".into()) };
+    let b = status::Board::new(&ctx);
+    b.show(&s);
+    assert_eq!(status::read(&ctx), Some(s));
+    drop(b);
+    assert_eq!(status::read(&ctx), None);
 }
 
 #[test]
@@ -406,21 +574,26 @@ fn services_start_stop_and_never_run_beside_the_old_ones() {
     let (_d, ctx, host) = temp(&[]);
     let unit = Service::Filter.unit();
     let file = ctx.conf.join("systemd/user").join(&unit);
-    units::apply_filter(&ctx, &map(json!({"*": {"speed": 0.1}})));
+    units::apply_filter(&ctx, &map(json!({"*": {"speed": 0.1}}))).unwrap();
     assert!(!file.exists()); // nothing to do: nothing is written
     host.take();
-    units::apply_filter(&ctx, &map(json!({"*": {"debounce_ms": 12}})));
+    units::apply_filter(&ctx, &map(json!({"*": {"debounce_ms": 12}}))).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains(" --filter\n") && text.contains("WantedBy=graphical-session.target"));
     assert_eq!(text.contains("Conflicts=clickwell-debounce.service"), trial());
     let said: Vec<String> = host.take().iter().map(|c| c[2..].join(" ")).collect();
     assert_eq!(said, ["daemon-reload".to_owned(), format!("enable {unit}"), format!("restart {unit}")]);
-    units::apply_filter(&ctx, &Map::new());
+    // one that runs reads the files itself; a restart would take the mouse away for a moment
+    let board = status::Board::new(&ctx);
+    units::apply_filter(&ctx, &map(json!({"*": {"debounce_ms": 80}}))).unwrap();
+    assert_eq!(host.take(), Vec::<Vec<String>>::new());
+    drop(board);
+    units::apply_filter(&ctx, &Map::new()).unwrap();
     assert!(host.take().iter().any(|c| c[2..].join(" ") == format!("disable --now {unit}")));
     host.reply("systemctl --user is-active clickwell.service", "active\n");
     assert_eq!(units::running(&ctx, Service::Daemon), if trial() { Running::Old } else { Running::Ours });
     let (_d, ctx, host) = temp(&[("CLICKWELL_NO_SERVICE", "1")]);
-    units::apply_filter(&ctx, &map(json!({"*": {"debounce_ms": 12}})));
+    units::apply_filter(&ctx, &map(json!({"*": {"debounce_ms": 12}}))).unwrap();
     assert_eq!(host.take(), Vec::<Vec<String>>::new());
 }
 
@@ -475,8 +648,19 @@ fn double_click_time_keeps_the_rest_of_the_file() {
     assert_eq!(new, old.replace("Adwaita\n", "Adwaita\ngtk-double-click-time=350\n"));
     assert_eq!(std::fs::read_to_string(ctx.conf.join("kdeglobals")).unwrap(), "[KDE]\nDoubleClickInterval=350\n");
     assert_eq!((dblclick::get(&ctx, "Hyprland"), dblclick::get(&ctx, "KDE Plasma")), (350, 350));
-    host.reply("gsettings get org.gnome.desktop.peripherals.mouse double-click", "uint32 420\n");
-    assert_eq!(dblclick::get(&ctx, "GNOME"), 420);
+    let set = |h: &FakeHost| h.take().iter().any(|c| c.join(" ").starts_with("gsettings set"));
+    assert!(!set(&host)); // no such schema here
+    // on Wayland GTK takes GNOME's setting on every desktop, whatever the files say
+    let schema = "org.gnome.desktop.peripherals.mouse double-click";
+    host.reply(&format!("gsettings get {schema}"), "420\n");
+    host.reply(&format!("gsettings writable {schema}"), "true\n");
+    for (d, ms) in [("GNOME", 420), ("Hyprland", 420), ("Sway", 420), ("KDE Plasma", 350), ("X11", 350)] {
+        assert_eq!(dblclick::get(&ctx, d), ms, "{d}");
+    }
+    let used = dblclick::InUse::read(&ctx).describe("Hyprland");
+    assert_eq!(used, "GTK apps and Firefox: 420 ms. GTK apps through XWayland: 350 ms. Qt and KDE apps: 350 ms.");
+    dblclick::set(&ctx, &Recorder(Arc::default()), 300).unwrap();
+    assert!(host.take().contains(&format!("gsettings set {schema} 300").split(' ').map(String::from).collect()));
 }
 
 #[test]

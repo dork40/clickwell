@@ -3,7 +3,8 @@
 
 use crate::ctx::Ctx;
 use crate::devices::{self, Device};
-use crate::effects::light_file;
+use crate::effects::{self, light_file};
+use crate::keep;
 use crate::power::Follower;
 use crate::profiles::{self, Applier, GAMING, Profiles};
 use crate::tray::{self, Tray};
@@ -103,14 +104,33 @@ impl Daemon {
 
     /// About once a second: the power profile, and edits made by the window or --toggle.
     pub fn poll(&mut self) {
+        keep::store_soon(&self.ctx); // left over from a window or a session that ended early
         if light_file(&self.ctx).exists() && self.follower.wanted(&self.ctx).is_some() {
             let dev = device(&mut self.dev, &mut self.looked, &mut self.find);
             self.follower.tick(&self.ctx, dev);
         }
+        self.keep_profile_light();
         let s = stamps(&self.ctx);
         if s != self.stamps {
             self.stamps = s;
             self.reconsider(true);
+        }
+    }
+
+    /// A HyperX forgets a shown colour after a few seconds; without this it goes back to the
+    /// stored one while the profile is still on. After the profile that is just what's wanted.
+    fn keep_profile_light(&mut self) {
+        let Some(l) = self.applier.light.clone() else { return };
+        // one hand on the light at a time: an effect or a colour being chosen goes first
+        if effects::soft_wanted(&effects::load_light(&self.ctx)) || keep::pending(&self.ctx).is_some() {
+            return;
+        }
+        if let Some(d) = device(&mut self.dev, &mut self.looked, &mut self.find)
+            && d.info().native()
+            && let Err(e) = d.set_light(&l, false)
+        {
+            println!("clickwell: profile light failed: {e}");
+            self.dev = None; // unplugged: look again later
         }
     }
 

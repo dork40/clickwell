@@ -14,6 +14,7 @@ use crate::settings::{read_map, update, write_atomic};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -171,6 +172,7 @@ pub type Show = Box<dyn FnMut(Rgb) -> std::io::Result<()> + Send>;
 
 /// Plays a software effect until dropped, then shows the saved colour again.
 pub struct Player {
+    light: Arc<Mutex<Map>>,
     stop: Sender<()>,
     thread: Option<JoinHandle<()>>,
 }
@@ -178,18 +180,26 @@ pub struct Player {
 impl Player {
     pub fn start(light: Map, mut show: Show) -> Player {
         let (stop, stopped) = channel();
+        let light = Arc::new(Mutex::new(light));
+        let shared = light.clone();
+        let now = move || shared.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let thread = std::thread::spawn(move || {
             let t0 = Instant::now();
             loop {
-                let ok = show(frame_at(&light, t0.elapsed().as_secs_f64())).is_ok();
+                let ok = show(frame_at(&now(), t0.elapsed().as_secs_f64())).is_ok();
                 let wait = if ok { Duration::from_secs_f64(1.0 / FPS) } else { Duration::from_secs(3) };
                 if stopped.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
                     break;
                 }
             }
-            let _ = show(static_rgb(&light));
+            let _ = show(static_rgb(&now()));
         });
-        Player { stop, thread: Some(thread) }
+        Player { light, stop, thread: Some(thread) }
+    }
+
+    /// Go on with another colour, brightness, speed or effect.
+    pub fn set(&self, light: Map) {
+        *self.light.lock().unwrap_or_else(|e| e.into_inner()) = light;
     }
 }
 

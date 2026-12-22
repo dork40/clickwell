@@ -3,7 +3,7 @@
 use crate::ctx::{Ctx, Output};
 use crate::pyjson::Map;
 use crate::settings::write_atomic;
-use crate::{BIN, app_id, effects, filter};
+use crate::{BIN, app_id, effects, filter, status};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -81,6 +81,14 @@ pub enum Running {
     Old,
 }
 
+/// systemd's word for it: active, inactive, failed, ...
+pub fn state(ctx: &Ctx, which: Service) -> String {
+    if disabled(ctx) {
+        return "inactive".into();
+    }
+    systemctl(ctx, &["is-active", &which.unit()]).map(|o| o.out.trim().to_owned()).unwrap_or_default()
+}
+
 pub fn running(ctx: &Ctx, which: Service) -> Running {
     let active = |u: &str| systemctl(ctx, &["is-active", u]).is_some_and(|o| o.out.trim() == "active");
     if disabled(ctx) {
@@ -119,25 +127,21 @@ pub fn set(ctx: &Ctx, which: Service, on: bool) -> Result<(), String> {
     }
 }
 
-/// Run the filter only while something needs it, with the settings as they are now.
-pub fn apply_filter(ctx: &Ctx, state: &Map) {
+/// Run the filter only while something needs it. One that already runs reads the settings by
+/// itself: a restart would let go of the mouse and take it again.
+pub fn apply_filter(ctx: &Ctx, state: &Map) -> Result<(), String> {
     let on = filter::needed(state, &effects::load_light(ctx));
-    if let Err(e) = set(ctx, Service::Filter, on) {
-        eprintln!("clickwell: {e}");
+    if on && !disabled(ctx) {
+        let file = unit_dir(ctx).join(Service::Filter.unit());
+        let same = std::fs::read_to_string(file).is_ok_and(|t| t == unit_text(ctx, Service::Filter, &cli_path()));
+        if same && status::read(ctx).is_some() {
+            return Ok(());
+        }
     }
+    set(ctx, Service::Filter, on)?;
     if !on && crate::trial() && !disabled(ctx) {
         // the Python app's filter may still run with the old settings: have it read them again
         systemctl(ctx, &["try-restart", OLD_FILTER]);
     }
-}
-
-/// Stop the filter for a moment, so a save to the mouse can't meet its live frames.
-/// [`apply_filter`] starts it again.
-pub fn pause_filter(ctx: &Ctx) {
-    if !disabled(ctx) {
-        systemctl(ctx, &["stop", &Service::Filter.unit()]);
-        if crate::trial() {
-            systemctl(ctx, &["stop", OLD_FILTER]);
-        }
-    }
+    Ok(())
 }

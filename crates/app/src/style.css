@@ -64,6 +64,7 @@ window.cw-window { background-color: @cw_bg; color: @cw_text; }
 
 .cw-wall { border-radius: 10px; }
 .cw-pad { border-radius: 14px; background-color: @cw_surface; box-shadow: inset 0 0 0 1px @cw_line; min-height: 132px; }
+.cw-pad.small { min-height: 76px; }
 .cw-pad:hover { background-color: @cw_hover; }
 .cw-pad:focus-visible { outline: 2px solid @cw_accent; outline-offset: 2px; }
 

@@ -12,7 +12,8 @@ use clickwell_core::ctx::Ctx;
 use clickwell_core::devices::{Caps, Device, Info};
 use clickwell_core::fakes::{self, FakeHost, FakeMouse, Log};
 use clickwell_core::health::Check;
-use clickwell_core::{backends, settings};
+use clickwell_core::status::{self, Board, Status};
+use clickwell_core::{backends, keep, settings};
 use gtk::{gio, glib};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -123,6 +124,15 @@ impl Scene {
         put(ctx.dir().join("health-seen"), "");
         let bg = "gsettings get org.gnome.desktop.background picture-uri";
         host.reply(bg, &format!("'file://{}'", picture(d).display()));
+        if kind == Kind::Haste {
+            for (k, v) in [("idVendor", "03f0"), ("idProduct", "0f8f"), ("busnum", "9"), ("devnum", "99")] {
+                put(ctx.root.join("sys/bus/usb/devices/3-1").join(k), v);
+            }
+        }
+        // files say one thing, the setting that GTK really uses another
+        put(ctx.conf.join("kdeglobals"), "[KDE]\nDoubleClickInterval=100\n");
+        host.reply("gsettings get org.gnome.desktop.peripherals.mouse double-click", "400\n");
+        host.reply("gsettings writable org.gnome.desktop.peripherals.mouse double-click", "true\n");
         if kind != Kind::NoMouse {
             let name = if kind == Kind::Gaming { "logitech-g502-hero" } else { "hyperx-pulsefire-haste" };
             host.reply(
@@ -314,7 +324,14 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     wait(200).await;
     r.is(s.log.take() == ["show #24d3e6 80% on"], "a colour shows on the mouse at once");
     wait(900).await;
-    r.is(s.log.take() == ["save #24d3e6 80% on"], "and is stored in the mouse once, after a pause");
+    r.is(s.log.take().is_empty(), "and isn't stored while the hand may be on the mouse");
+    let helpers = |c: Vec<Vec<String>>| c.iter().filter(|c| c.last().is_some_and(|l| l == "--store-light")).count();
+    r.is(helpers(s.host.take()) == 1, "that is left to a process of its own");
+    r.is(keep::pending(&s.ctx) == Some((29, 169, 184)), "which knows the colour as it was dimmed");
+    r.is(texts(&win).contains("rests for 3 seconds"), "the window says so");
+    std::fs::remove_file(s.ctx.dir().join("light-unsaved")).unwrap(); // what the process does
+    wait(700).await;
+    r.is(texts(&win).contains("Stored in the mouse"), "and says when it's done");
     let file = std::fs::read_to_string(s.ctx.dir().join("lighting.json")).unwrap();
     r.is(
         file == r#"{"color": "24d3e6", "brightness": 80, "effect": "solid"}"#,
@@ -331,8 +348,8 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     wait(1000).await;
     let log = s.log.take();
     r.is(
-        log.len() <= 14 && log.iter().filter(|l| l.starts_with("save")).count() == 1,
-        &format!("dragging the hue sends few updates ({}) and one save", log.len()),
+        (3..=9).contains(&log.len()) && log.iter().all(|l| l.starts_with("show")),
+        &format!("dragging the hue only shows colours, and few of them ({})", log.len()),
     );
     scales[2].set_value(43.0);
     wait(1000).await;
@@ -341,7 +358,7 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     entry.set_text("#8f4bff");
     entry.emit_activate();
     wait(1000).await;
-    r.is(s.log.take().last().is_some_and(|l| l.starts_with("save #8f4bff")), "a typed colour code works");
+    r.is(s.log.take().last().is_some_and(|l| l.starts_with("show #8f4bff")), "a typed colour code works");
     entry.set_text("purple");
     entry.emit_activate();
     wait(100).await;
@@ -363,7 +380,7 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     wait(1000).await;
     let got = s.log.take();
     r.is(
-        got.last().is_some_and(|l| l.starts_with("save") && !l.contains("8f4bff")),
+        got.last().is_some_and(|l| l.starts_with("show") && !l.contains("8f4bff")),
         &format!("the wallpaper's colour is used {got:?}"),
     );
     let sw = all::<gtk::Switch>(&win);
@@ -423,10 +440,75 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     s.page("clicks").await;
     s.shot(out, "clicks").await;
     let deb = all::<gtk::Scale>(&win).remove(0);
-    deb.set_value(0.0);
+    r.is(texts(&win).contains("Starting…"), "a filter that hasn't answered yet is starting");
+    let board = Board::new(&s.ctx);
+    let mut m = status::Mouse {
+        name: "HyperX".into(),
+        held: true,
+        clicks: 100,
+        passed: 98,
+        stopped: 2,
+        ..Default::default()
+    };
+    let show = |m: &status::Mouse| board.show(&Status { mice: vec![m.clone()], error: None });
+    show(&m);
+    wait(600).await;
+    r.is(texts(&win).contains("Working. 2 bounces stopped in 100 clicks"), "the running filter's numbers are shown");
+    (m.clicks, m.passed, m.stopped, m.last_gap_ms) = (108, 105, 3, Some(4.0));
+    show(&m);
+    wait(400).await;
+    r.is(
+        texts(&win).contains("From the switch 8   Passed on 7   Bounces stopped 1"),
+        "the click test compares the switch with what was passed on",
+    );
+    s.shot(out, "clicks-working").await;
+    s.host.take();
+    s.ui.pressed.set(Some(std::time::Instant::now()));
+    for ms in [30.0, 0.0, 60.0] {
+        deb.set_value(ms);
+        wait(400).await;
+    }
+    let touched = |c: Vec<Vec<String>>| c.iter().any(|c| c[0] == "systemctl");
+    r.is(texts(&win).contains("when you let go") && !touched(s.host.take()), "no service is touched while dragging");
+    s.ui.pressed.set(None);
     wait(500).await;
-    r.is(s.stored()["*"]["debounce_ms"] == 0, "debounce can be switched off");
+    r.is(s.stored()["*"]["debounce_ms"] == 60 && !touched(s.host.take()), "a running filter isn't restarted either");
+    drop(board);
+    deb.set_value(0.0);
+    wait(700).await;
+    r.is(s.stored()["*"]["debounce_ms"] == 0 && touched(s.host.take()), "debounce can be switched off");
+    r.is(texts(&win).contains("Off. Desktops remove"), "and is said to be off");
+    s.host.reply("systemctl --user is-active clickwell-rs-filter.service", "failed\n");
+    deb.set_value(20.0);
+    wait(4500).await;
+    r.is(texts(&win).contains("Not working: it stopped with an error"), "a filter that can't start is reported");
+    s.shot(out, "clicks-failed").await;
+    deb.set_value(0.0);
 
+    let dbl = all::<gtk::Scale>(&win).remove(1);
+    let t = texts(&win);
+    r.is(dbl.value() == 400.0, "the double-click time is the one apps really use, not what a file says");
+    r.is(
+        t.contains("Qt and KDE apps: 100 ms.") && t.contains("Some apps still have 100 ms"),
+        "leftovers are pointed out",
+    );
+    s.host.take();
+    dbl.set_value(150.0);
+    wait(100).await;
+    r.is(texts(&win).contains("150 ms is very short"), "a very short time is warned about");
+    dbl.set_value(300.0);
+    wait(800).await;
+    let set = "gsettings set org.gnome.desktop.peripherals.mouse double-click 300";
+    let calls: Vec<_> = s.host.take().iter().map(|c| c.join(" ")).collect();
+    r.is(calls.iter().filter(|c| c.starts_with("gsettings set")).eq([set]), "it is set once, where GTK looks for it");
+    let kde = std::fs::read_to_string(s.ctx.conf.join("kdeglobals")).unwrap();
+    r.is(kde.contains("=300") && !texts(&win).contains("Some apps still"), "and in the files");
+    if let Some(p) = dbl.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() {
+        p.vadjustment().set_value(420.0);
+    }
+    s.shot(out, "clicks-double").await;
+
+    wait(300).await;
     s.page("profiles").await;
     let gaming = all::<gtk::Switch>(&win).remove(0);
     gaming.set_active(true);

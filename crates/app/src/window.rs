@@ -416,6 +416,23 @@ pub fn build(app: &adw::Application, world: World) -> Rc<Ui> {
         w.add_breakpoint(b);
     }
 
+    // sees every press and release, also those a slider keeps to itself
+    let buttons = gtk::EventControllerLegacy::new();
+    buttons.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let me = Rc::downgrade(&ui);
+    buttons.connect_event(move |_, e| {
+        use gdk::EventType::*;
+        if let Some(ui) = me.upgrade() {
+            match e.event_type() {
+                ButtonPress | TouchBegin => ui.pressed.set(Some(std::time::Instant::now())),
+                ButtonRelease | TouchEnd | TouchCancel => ui.pressed.set(None),
+                _ => {}
+            }
+        }
+        glib::Propagation::Proceed
+    });
+    w.add_controller(buttons);
+
     app.set_accels_for_action("win.look", &["F5"]);
     app.set_accels_for_action("window.close", &["<Ctrl>w", "<Ctrl>q"]);
     let me = Rc::downgrade(&ui);

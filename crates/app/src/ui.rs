@@ -10,7 +10,7 @@ use clickwell_core::devices::{self, Device, Info, Light, same_mouse};
 use clickwell_core::health::{self, Check};
 use clickwell_core::pyjson::{Map, int, text, truthy};
 use clickwell_core::settings::{self, ALL};
-use clickwell_core::{effects, hyperx, polling, units};
+use clickwell_core::{effects, hyperx, keep, polling, units};
 use gtk::glib;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Ask<T> = Arc<dyn Fn(&Ctx) -> T + Send + Sync>;
 type Detect = dyn Fn(&Ctx, bool) -> Found + Send + Sync;
@@ -130,6 +130,10 @@ pub enum News {
     Page,
 }
 
+/// A shown colour takes a HyperX about 8 ms, and choosing one is done with that same mouse: eight
+/// a second look smooth and leave it 94 % of its time.
+const SHOW_MS: u64 = 125;
+
 type Listener = Rc<dyn Fn(&Rc<Ui>, News)>;
 
 pub struct Ui {
@@ -160,7 +164,14 @@ pub struct Ui {
     commit: Later,
     show: Later,
     save: Later,
-    filter_changed: Cell<bool>,
+    filter: Later,
+    /// The double-click time, from the Clicks page.
+    pub double_click: Later,
+    pub filter_changed: Cell<bool>,
+    /// Since when a mouse button is held down in the window: something may be being dragged.
+    pub pressed: Cell<Option<Instant>>,
+    /// The colour to show next. A slow mouse skips the ones in between.
+    next_light: Arc<Mutex<Option<Light>>>,
 }
 
 impl Ui {
@@ -188,7 +199,11 @@ impl Ui {
             commit: Later::default(),
             show: Later::default(),
             save: Later::default(),
+            filter: Later::default(),
+            double_click: Later::default(),
             filter_changed: Cell::default(),
+            pressed: Cell::default(),
+            next_light: Arc::default(),
             world,
         })
     }
@@ -319,19 +334,40 @@ impl Ui {
         if let Err(e) = settings::save(self.ctx(), &state) {
             self.toast(&format!("Couldn't save the settings: {e}"));
         }
-        let (backend, filter) = (self.world.backend.clone(), self.filter_changed.take());
-        let job = move |ctx: &Ctx| {
-            let done = backend.apply(ctx, &state);
-            if filter {
-                units::apply_filter(ctx, &state);
-            }
-            done
-        };
-        self.in_background(job, |ui, r| {
-            if let Err(e) = r {
-                ui.toast(&e);
+        let backend = self.world.backend.clone();
+        self.in_background(move |ctx| backend.apply(ctx, &state), Self::say);
+        if self.filter_changed.get() {
+            let me = self.clone();
+            self.settled(&self.filter, 30, Box::new(move || me.apply_filter()));
+        }
+    }
+
+    fn say(self: &Rc<Self>, r: Result<(), String>) {
+        if let Err(e) = r {
+            self.toast(&e);
+        }
+    }
+
+    /// Like [`Later::after`], but not while a mouse button is down: starting or stopping the
+    /// filter changes the mouse's device, which would end the drag.
+    pub fn settled(self: &Rc<Self>, on: &Later, ms: u64, f: Box<dyn FnOnce()>) {
+        let (me, again) = (self.clone(), on.clone());
+        on.after(ms, move || {
+            // a release can get lost, for example to a dialog; don't wait for it forever
+            if me.pressed.get().is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
+                me.settled(&again, 100, f);
+            } else {
+                f();
             }
         });
+    }
+
+    /// Start or stop the click filter as the settings want it.
+    fn apply_filter(self: &Rc<Self>) {
+        if self.filter_changed.take() {
+            let state = self.state.borrow().clone();
+            self.in_background(move |ctx| units::apply_filter(ctx, &state), Self::say);
+        }
     }
 
     /// Put the picked mouse back to defaults ("all mice") or to what it inherits.
@@ -389,6 +425,7 @@ impl Ui {
             ui.tell(News::Settings);
             ui.describe();
         });
+        self.in_background(keep::store_soon, |_, ()| ()); // left over from last time
         // the mouse that answers at once is shown at once; OpenRGB may add more later
         self.detect(&self.usb, false);
         self.detect(&self.slow, true);
@@ -449,7 +486,8 @@ impl Ui {
         effects::as_light(&self.light.borrow())
     }
 
-    /// Change the light: shown at once, stored in the mouse once the user pauses.
+    /// Change the light: shown at once, stored in the mouse once the user pauses. For a HyperX,
+    /// which can't move the pointer while it stores, `keep` picks the moment.
     pub fn change_light(self: &Rc<Self>, f: impl FnOnce(&mut Light)) {
         let (false, Some(hw)) = (self.filling.get(), self.hw.borrow().clone()) else { return };
         let mut l = self.light_now();
@@ -463,21 +501,15 @@ impl Ui {
         self.describe();
         if !self.show.waiting() {
             let (me, hw) = (self.clone(), hw.clone());
-            self.show.after(80, move || me.show_light(hw)); // at most one write per 80 ms
+            self.show.after(SHOW_MS, move || me.show_light(hw));
         }
-        let (me, soft) = (self.clone(), hw.info.native() && effects::soft_wanted(&self.light.borrow()));
+        if hw.info.native() {
+            return;
+        }
+        let me = self.clone();
         self.save.after(700, move || {
             me.show.now();
-            let state = me.state.borrow().clone();
-            me.with_device(hw, "save the colour to the mouse", move |ctx, d| {
-                if !soft {
-                    return d.set_light(&l, true);
-                }
-                units::pause_filter(ctx); // a save must not meet the effect's live frames
-                let done = d.set_light(&l, true);
-                units::apply_filter(ctx, &state);
-                done
-            });
+            me.with_device(hw, "save the colour to the mouse", move |_, d| d.set_light(&l, true));
         });
     }
 
@@ -486,10 +518,25 @@ impl Ui {
         if let Err(e) = effects::store(self.ctx(), &hw.info, &map) {
             self.toast(&format!("Couldn't save the colour: {e}"));
         }
-        if hw.info.provider != "libratbag" {
-            // libratbag only changes the mouse when it saves
-            self.with_device(hw, "set the colour", move |_, d| d.set_light(&l, false));
+        if hw.info.provider == "libratbag" {
+            return; // it only changes the mouse when it saves
         }
+        let native = hw.info.native();
+        if native && let Err(e) = keep::queue(self.ctx(), effects::static_rgb(&map)) {
+            self.toast(&format!("Couldn't note the colour: {e}"));
+        }
+        // the filter sees the new colour in the file and plays its effect with it
+        let playing = native && effects::soft_wanted(&map);
+        let next = self.next_light.clone();
+        *next.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
+        self.with_device(hw, "set the colour", move |ctx, d| {
+            let l = next.lock().unwrap_or_else(|e| e.into_inner()).take();
+            let done = l.filter(|_| !playing).map_or(Ok(()), |l| d.set_light(&l, false));
+            if native {
+                keep::store_soon(ctx);
+            }
+            done
+        });
     }
 
     /// "none", "breathing" or "rainbow", played by the background service.
@@ -502,7 +549,7 @@ impl Ui {
         self.tell(News::Light);
         self.describe();
         let state = self.state.borrow().clone();
-        self.in_background(move |ctx| units::apply_filter(ctx, &state), |_, ()| ());
+        self.in_background(move |ctx| units::apply_filter(ctx, &state), Self::say);
     }
 
     /// Change lighting.json itself (software effect, power profile).
@@ -599,7 +646,10 @@ impl Ui {
 
     /// Before the window goes: finish what was still waiting.
     pub fn finish(&self) {
+        self.pressed.set(None);
         self.commit.now();
+        self.filter.now();
+        self.double_click.now();
         self.save.now();
         self.show.now();
         self.usb.finish();

@@ -1,5 +1,10 @@
-//! Double-click time. GNOME and Plasma have a setting; elsewhere each toolkit reads its own
-//! file, so it's written for GTK (settings.ini) and Qt/KDE apps (kdeglobals).
+//! Double-click time. Every toolkit has its own place for it:
+//!
+//! - GTK apps on Wayland, Firefox included, take GNOME's setting on *every* desktop. It is always
+//!   there and always wins over settings.ini. They follow a change at once.
+//! - GTK apps on X11 and XWayland without a settings daemon read settings.ini when they start.
+//! - Qt apps with KDE's theme read kdeglobals, and again when told.
+//! - Chrome and everything built on it (Electron) have 500 ms built in.
 
 use crate::backends::Backend;
 use crate::ctx::{Ctx, Output};
@@ -10,14 +15,76 @@ use std::time::Duration;
 const SCHEMA: &str = "org.gnome.desktop.peripherals.mouse";
 const GTK_FILES: [&str; 2] = ["gtk-3.0/settings.ini", "gtk-4.0/settings.ini"];
 
-pub fn note(desktop: &str) -> String {
+/// Shorter than this and most people can't click twice fast enough.
+pub const HARD: i64 = 200;
+
+/// Who follows the setting, said plainly.
+pub fn note(desktop: &str) -> &'static str {
     match desktop {
-        "GNOME" => "Uses GNOME's own double-click setting.".into(),
-        "KDE Plasma" => "Uses Plasma's double-click interval.".into(),
-        d => format!(
-            "{d} has no global double-click setting. Clickwell writes it for GTK and Qt apps \
-             instead (gtk settings.ini and kdeglobals); reopen apps to pick it up."
-        ),
+        "KDE Plasma" => {
+            "KDE and Qt apps follow at once. GTK apps get it from Plasma, some only after reopening. \
+             Chrome and apps built on it (Discord, VS Code) always use 500 ms."
+        }
+        "GNOME" => {
+            "GTK apps and Firefox follow at once. Qt apps have their own setting. \
+             Chrome and apps built on it (Discord, VS Code) always use 500 ms."
+        }
+        "X11" => {
+            "GTK apps, Firefox and Qt apps use it after you reopen them. \
+             Chrome and apps built on it (Discord, VS Code) always use 500 ms."
+        }
+        _ => {
+            "GTK apps, Firefox and KDE apps follow at once. GTK apps running through XWayland need \
+             reopening, and Qt apps without KDE's theme ignore it. Chrome and apps built on it \
+             (Discord, VS Code) always use 500 ms. Games decide for themselves."
+        }
+    }
+}
+
+/// What apps really use now, in ms. None: nothing set, so each has its own default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct InUse {
+    /// GNOME's setting.
+    pub desktop: Option<i64>,
+    pub gtk_file: Option<i64>,
+    pub kde: Option<i64>,
+}
+
+impl InUse {
+    pub fn read(ctx: &Ctx) -> InUse {
+        let ini = |f: &str, s: &str, k: &str| {
+            let text = std::fs::read_to_string(ctx.host_conf().join(f)).ok()?;
+            read_ini(&text, s, k).filter(|v| *v != 0)
+        };
+        let out = ctx.run(&["gsettings", "get", SCHEMA, "double-click"]).unwrap_or_default();
+        InUse {
+            desktop: out.split_whitespace().last().and_then(|w| w.parse().ok()),
+            gtk_file: GTK_FILES.iter().find_map(|f| ini(f, "Settings", "gtk-double-click-time")),
+            kde: ini("kdeglobals", "KDE", "DoubleClickInterval"),
+        }
+    }
+
+    /// The one most apps of this desktop use.
+    pub fn main(&self, desktop: &str) -> i64 {
+        let order = match desktop {
+            "KDE Plasma" => [self.kde, self.gtk_file, None],
+            "X11" => [self.gtk_file, self.desktop, self.kde],
+            _ => [self.desktop, self.gtk_file, None],
+        };
+        order.into_iter().flatten().next().unwrap_or(400)
+    }
+
+    /// "GTK apps and Firefox: 400 ms. Qt and KDE apps: 100 ms."
+    pub fn describe(&self, desktop: &str) -> String {
+        let say = |who: &str, ms: Option<i64>| ms.map(|v| format!("{who}: {v} ms."));
+        let (gtk, old) = match desktop {
+            "KDE Plasma" => (say("GTK apps", self.gtk_file), None),
+            "GNOME" => (say("GTK apps and Firefox", self.desktop), None),
+            "X11" => (say("GTK apps and Firefox", self.gtk_file.or(self.desktop)), None),
+            _ => (say("GTK apps and Firefox", self.desktop), say("GTK apps through XWayland", self.gtk_file)),
+        };
+        let kde = if desktop == "GNOME" { None } else { say("Qt and KDE apps", self.kde) };
+        [gtk, old, kde].into_iter().flatten().collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -71,18 +138,7 @@ pub fn write_ini(text: &str, section: &str, key: &str, value: &str) -> String {
 }
 
 pub fn get(ctx: &Ctx, desktop: &str) -> i64 {
-    if desktop == "GNOME" {
-        let out = ctx.run(&["gsettings", "get", SCHEMA, "double-click"]).unwrap_or_default();
-        if let Some(ms) = out.split_whitespace().last().and_then(|w| w.parse().ok()) {
-            return ms;
-        }
-    }
-    let read = |f: &str, s: &str, k: &str| {
-        let text = std::fs::read_to_string(ctx.host_conf().join(f)).ok()?;
-        read_ini(&text, s, k).filter(|v| *v != 0)
-    };
-    let kde = (desktop == "KDE Plasma").then(|| read("kdeglobals", "KDE", "DoubleClickInterval")).flatten();
-    kde.or_else(|| GTK_FILES.iter().find_map(|f| read(f, "Settings", "gtk-double-click-time"))).unwrap_or(400)
+    InUse::read(ctx).main(desktop)
 }
 
 fn put(path: &Path, section: &str, key: &str, ms: i64) -> Result<(), String> {
@@ -97,20 +153,28 @@ fn put(path: &Path, section: &str, key: &str, ms: i64) -> Result<(), String> {
 pub fn set(ctx: &Ctx, backend: &dyn Backend, ms: i64) -> Result<(), String> {
     let ms = ms.clamp(100, 2000);
     let desktop = backend.name();
+    if desktop != "KDE Plasma" {
+        // not every system has GNOME's settings, but GTK uses them wherever they are
+        let there = desktop == "GNOME"
+            || ctx.run(&["gsettings", "writable", SCHEMA, "double-click"]).is_some_and(|o| o.trim() == "true");
+        if there {
+            let cmd = ["gsettings", "set", SCHEMA, "double-click", &ms.to_string()];
+            match ctx.host.exec(&cmd, Duration::from_secs(5)) {
+                Some(Output { code: 0, .. }) => {}
+                Some(o) if !o.err.trim().is_empty() => return Err(o.err.trim().into()),
+                _ => return Err("gsettings failed".into()),
+            }
+        }
+    }
     if desktop == "GNOME" {
-        let cmd = ["gsettings", "set", SCHEMA, "double-click", &ms.to_string()];
-        return match ctx.host.exec(&cmd, Duration::from_secs(5)) {
-            Some(Output { code: 0, .. }) => Ok(()),
-            Some(o) if !o.err.trim().is_empty() => Err(o.err.trim().into()),
-            _ => Err("gsettings failed".into()),
-        };
+        return Ok(());
     }
     let conf = ctx.host_conf();
     put(&conf.join("kdeglobals"), "KDE", "DoubleClickInterval", ms)?;
+    // tell running KDE apps
+    let signal = "org.kde.KGlobalSettings.notifyChange";
+    ctx.run(&["dbus-send", "--session", "--type=signal", "/KGlobalSettings", signal, "int32:3", "int32:0"]);
     if desktop == "KDE Plasma" {
-        // tell running KDE apps
-        let signal = "org.kde.KGlobalSettings.notifyChange";
-        ctx.run(&["dbus-send", "--session", "--type=signal", "/KGlobalSettings", signal, "int32:3", "int32:0"]);
         return Ok(());
     }
     GTK_FILES.iter().try_for_each(|f| put(&conf.join(f), "Settings", "gtk-double-click-time", ms))

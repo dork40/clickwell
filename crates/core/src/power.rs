@@ -8,6 +8,7 @@ use crate::ctx::Ctx;
 use crate::devices::{Device, Light};
 use crate::effects::light_file;
 use crate::hyperx::parse_hex;
+use crate::keep;
 use crate::pyjson::{Map, truthy};
 use crate::remap::py_repr;
 use crate::settings::read_map;
@@ -100,10 +101,20 @@ impl Follower {
         let cfg = config(&read_map(&light_file(ctx)).unwrap_or_default());
         let rgb = parse_hex(cfg.color(state)?)?;
         let dev = dev.filter(|d| d.info().caps.lighting)?;
-        // saved, so the mouse keeps it without anything re-sending it
-        if let Err(e) = dev.set_light(&Light { rgb, ..Light::default() }, true) {
+        let native = dev.info().native();
+        let l = Light { rgb, ..Light::default() };
+        // stored, so the mouse keeps it without anything re-sending it: at once where that is
+        // quick, else as soon as nobody is moving the mouse
+        let done = dev.set_light(&l, !native);
+        if let Err(e) = done {
             println!("clickwell: power lighting failed: {e}");
             return None;
+        }
+        if native {
+            if let Err(e) = keep::queue(ctx, rgb) {
+                println!("clickwell: can't note the colour: {e}");
+            }
+            keep::store_soon(ctx);
         }
         self.last = Some(state);
         println!("clickwell: power profile {state} -> #{}", cfg.color(state)?);

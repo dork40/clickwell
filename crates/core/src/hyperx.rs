@@ -6,18 +6,20 @@
 //! colour in the mouse.
 
 use crate::Rgb;
+use crate::ctx::Ctx;
 use crate::sys::{self, Setup};
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-const VENDOR: u32 = 0x03F0;
-const PRODUCT: u32 = 0x0F8F;
+pub const VENDOR: u32 = 0x03F0;
+pub const PRODUCT: u32 = 0x0F8F;
 const PACKET: usize = 64;
-const SET_REPORT: Setup = (0x21, 0x09, 0x0300, 3);
-const GET_REPORT: Setup = (0xA1, 0x01, 0x0300, 3);
+/// The part of the mouse that takes these commands. No kernel driver uses it.
+const INTERFACE: u16 = 3;
+const SET_REPORT: Setup = (0x21, 0x09, 0x0300, INTERFACE);
+const GET_REPORT: Setup = (0xA1, 0x01, 0x0300, INTERFACE);
 
 pub type Packet = [u8; PACKET];
 
@@ -121,15 +123,51 @@ pub struct Usb {
     pub root: PathBuf,
 }
 
-/// One sequence at a time: a live frame must never land inside a save.
-static BUSY: Mutex<()> = Mutex::new(());
+/// The mouse of this machine.
+pub fn open(ctx: &Ctx) -> Box<dyn Wire> {
+    #[cfg(feature = "fakes")]
+    if !ctx.var("CLICKWELL_TEST_WIRE").is_empty() {
+        return Box::new(Tape(ctx.var("CLICKWELL_TEST_WIRE").into()));
+    }
+    Box::new(Usb { root: ctx.root.clone() })
+}
+
+/// Writes down what would be sent, for tests of the real program.
+#[cfg(feature = "fakes")]
+struct Tape(PathBuf);
+
+#[cfg(feature = "fakes")]
+impl Wire for Tape {
+    fn send(&mut self, ops: &[Op]) -> io::Result<()> {
+        use std::io::Write;
+        let colour = ops.iter().find_map(|o| match o {
+            Op::Set(p) if p[0] == 0x81 || p[0] == 0x80 => Some(hex((p[1], p[2], p[3]))),
+            _ => None,
+        });
+        let what = if ops.len() > 3 { "store" } else { "show" };
+        writeln!(File::options().append(true).open(&self.0)?, "{what}:{}", colour.unwrap_or_default())
+    }
+}
+
+/// How long to wait while another program (or the other Clickwell) talks to the mouse.
+const BUSY: Duration = Duration::from_secs(3);
 
 impl Wire for Usb {
     fn send(&mut self, ops: &[Op]) -> io::Result<()> {
-        let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
         let gone = || io::Error::new(io::ErrorKind::NotFound, "HyperX Pulsefire Haste not connected");
         let path = find_device(&self.root).ok_or_else(gone)?;
         let dev = File::options().read(true).write(true).open(path)?;
+        // One sequence at a time, over all programs: a live frame must never land inside a save.
+        // Only this interface is claimed; pointer and buttons stay with their driver.
+        let end = Instant::now() + BUSY;
+        let _claim = loop {
+            match sys::Claim::take(&dev, u32::from(INTERFACE)) {
+                Err(e) if e.kind() == io::ErrorKind::ResourceBusy && Instant::now() < end => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                c => break c?,
+            }
+        };
         let pause = ops.contains(&Op::Get); // the save routine needs a moment between packets
         for op in ops {
             let (setup, mut buf) = match op {

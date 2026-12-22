@@ -109,6 +109,5 @@ pub fn import_files(ctx: &Ctx, files: &Map) -> Res<()> {
 pub fn apply_now(ctx: &Ctx) -> Res<()> {
     let state = settings::load(ctx);
     let done = if state.is_empty() { Ok(()) } else { backends::detect(ctx).apply(ctx, &state) };
-    units::apply_filter(ctx, &state);
-    done
+    units::apply_filter(ctx, &state).and(done)
 }

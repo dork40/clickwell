@@ -2204,19 +2204,5 @@
     "ok": "2 file(s), settings for 1 mouse entry: profiles/a.json, settings.json"
    }
   ]
- ],
- "dbl_notes": [
-  [
-   "GNOME",
-   "Uses GNOME's own double-click setting."
-  ],
-  [
-   "KDE Plasma",
-   "Uses Plasma's double-click interval."
-  ],
-  [
-   "Hyprland",
-   "Hyprland has no global double-click setting. Clickwell writes it for GTK and Qt apps instead (gtk settings.ini and kdeglobals); reopen apps to pick it up."
-  ]
  ]
 }

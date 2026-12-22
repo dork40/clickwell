@@ -34,7 +34,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 
 | Feature | Status | Test | Still needs live |
 |---|---|---|---|
-| HyperX Pulsefire Haste 03f0:0f8f: colour, brightness, save | done, packets byte for byte same | `hyperx_packets_are_byte_identical` | **yes, nothing was ever sent to a real mouse** |
+| HyperX Pulsefire Haste 03f0:0f8f: colour, brightness, save | done, packets byte for byte same; stored only while the mouse rests | `hyperx_packets_are_byte_identical`, `a_colour_is_stored_once_and_only_while_nobody_uses_the_mouse`, VM; once on a real mouse | how it feels |
 | libratbag: light, effects, DPI, report rate, buttons | done | fake bus, and `ratbag_dbus.rs` over a private D-Bus that checks value types | a libratbag mouse |
 | OpenRGB SDK | done, packets byte for byte same | `openrgb_packets_are_byte_identical` | a real server |
 | Starting and stopping the OpenRGB server | done | none | yes |
@@ -45,7 +45,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 
 | Feature | Status | Test | Still needs live |
 |---|---|---|---|
-| Debounce, click-lock, remaps (button, key, macro, command, off) | done, same decisions as Python | `debounce_and_click_lock_decide_the_same`, `remaps_behave_the_same`, VM | feel |
+| Debounce, click-lock, remaps (button, key, macro, command, off) | done; click-lock and remaps decide as Python does, debounce is better on purpose | `a_worn_switch_gives_one_click`, `click_lock_decides_the_same`, `remaps_behave_the_same`, VM | feel |
 | Mouse comes back after kill, stop, hang | done | VM, with real kernel devices | |
 | No stuck buttons | done | `no_sequence_leaves_a_button_stuck` (300 random runs), VM | |
 | Mouse plugged in later | done | VM | |
@@ -70,6 +70,16 @@ Tab, sizes down to 340x420, and that nothing moves when animations are off. No s
 
 ## Different on purpose
 
+- Debounce: Python passes a release at once, so a worn contact that opens in the middle of a click still
+  gives two clicks and ends drags (its VM test fails). Here a release waits until the button stayed up for
+  the chosen time. libinput's own 25 ms of debounce don't apply to virtual mice, so the filter adds them.
+- The filter follows settings.json and lighting.json while it runs. Python restarts it for every change,
+  which lets go of the mouse and takes it again.
+- A HyperX colour is shown while choosing and stored once, by `--store-light`, when the mouse has rested for
+  3 seconds. Python stores after every pause, and the pointer stands still for 0.6 s each time. The colour not
+  yet stored is in `light-unsaved`, a file Python ignores.
+- Double-click time also sets `org.gnome.desktop.peripherals.mouse double-click` outside GNOME, because GTK
+  on Wayland uses that and not settings.ini.
 - A mouse plugged in while the filter runs is picked up. Python's test for this fails.
 - Starting the filter while a button is held waits for the release. Python leaves the button stuck.
 - A filter that hangs for 3 seconds is ended by the kernel, which gives the mouse back.

@@ -81,7 +81,7 @@ def host():
         files = subprocess.run(["find", ".", "-print0"], cwd=root, capture_output=True).stdout
         with open(image, "wb") as f:
             subprocess.run(["cpio", "--null", "-o", "-H", "newc", "--quiet", "--owner=+0:+0"], cwd=root, input=files, stdout=f, check=True)
-        p = subprocess.run(["timeout", "240", "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "2G",
+        p = subprocess.run(["timeout", "420", "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "2G",
                             "-nodefaults", "-no-reboot", "-display", "none", "-serial", "stdio", "-net", "none",
                             "-kernel", str(kernel), "-initrd", str(image),
                             "-append", "console=ttyS0 quiet panic=-1 rdinit=/init"],
@@ -112,10 +112,33 @@ class Guest:
                 e.EV_MSC: [e.MSC_SCAN]}
         return evdev.UInput(caps, name=name, phys=phys, vendor=0x1234, product=0x77)
 
-    def start(self, settings, env=None):
+    def haste(self):
+        """All five input devices of a HyperX Pulsefire Haste, as /proc/bus/input/devices lists them:
+        three share one name, and only the first is the mouse."""
+        import evdev
+        from evdev import AbsInfo, ecodes as e
+        n, usb = "HP, Inc HyperX Pulsefire Haste", "usb-0000:77:00.4-1/input"
+        scan = {e.EV_MSC: [e.MSC_SCAN]}
+        any_abs = AbsInfo(0, 0, 255, 0, 0, 0)
+        parts = [
+            (n, "0", {e.EV_KEY: list(range(0x110, 0x115)), e.EV_REL: [0, 1, 8, 11], **scan}),
+            (n + " System Control", "1", {e.EV_KEY: [e.KEY_POWER, e.KEY_SLEEP, e.KEY_WAKEUP], **scan}),
+            (n + " Consumer Control", "1", {e.EV_KEY: [e.KEY_MUTE, e.KEY_VOLUMEUP], e.EV_REL: [6, 12],
+                                            e.EV_ABS: [(e.ABS_VOLUME, any_abs)], **scan}),
+            (n, "1", {e.EV_ABS: [(e.ABS_MISC, any_abs)]}),
+            (n, "2", {e.EV_KEY: list(range(1, 120)), **scan})]
+        return [evdev.UInput(c, name=name, phys=usb + i, vendor=0x03F0, product=0x0F8F) for name, i, c in parts]
+
+    @staticmethod
+    def write(name, value):
+        """The way both versions of the window write: a new file renamed over the old one."""
         conf = Path("/root/.config/clickwell")
         conf.mkdir(parents=True, exist_ok=True)
-        (conf / "settings.json").write_text(json.dumps(settings))
+        (conf / (name + ".tmp")).write_text(json.dumps(value))
+        (conf / (name + ".tmp")).rename(conf / name)
+
+    def start(self, settings, env=None):
+        self.write("settings.json", settings)
         cmd = ["/clickwell-rs", "--filter"] if self.which == "rust" else \
             ["/usr/bin/python3", "-B", "-u", "-c", "from clickwell import filter; filter.main()"]   # without GTK
         self.proc = subprocess.Popen(cmd, env={**os.environ, "PYTHONPATH": "/py", **(env or {})}, cwd="/",
@@ -194,6 +217,137 @@ class Guest:
         self.send(self.fake, (1, L, 0), (1, L, 1), (1, L, 0), gap=0.003)
         return self.events(d) == [(1, L, 1), (1, L, 0)]
 
+    def t_a_worn_switch_gives_one_click(self):
+        """The contact also opens for some ms long after the press: what makes one click count as two."""
+        self.start({"*": {"debounce_ms": 12}})
+        d = self.copy()
+        L = 0x110
+        for v, gap in ((1, 1), (0, 2), (1, 1), (0, 1), (1, 70), (0, 5), (1, 60), (0, 9), (1, 40), (0, 2), (1, 1), (0, 0)):
+            self.send(self.fake, (1, L, v))
+            time.sleep(gap / 1000)
+        return self.events(d) == [(1, L, 1), (1, L, 0)]
+
+    def t_never_weaker_than_the_desktop(self):
+        """libinput removes 25 ms bounces from real mice but not from virtual ones, so the filter has to."""
+        self.start({"*": {"debounce_ms": 5}})
+        d = self.copy()
+        L = 0x110
+        for v, gap in ((1, 4), (0, 18), (1, 90), (0, 18), (1, 4), (0, 0)):
+            self.send(self.fake, (1, L, v))
+            time.sleep(gap / 1000)
+        return self.events(d) == [(1, L, 1), (1, L, 0)]
+
+    def t_real_clicks_all_pass(self):
+        self.start({"*": {"debounce_ms": 12}})
+        d = self.copy()
+        for _ in range(20):
+            self.send(self.fake, (1, 0x110, 1))
+            time.sleep(0.04)
+            self.send(self.fake, (1, 0x110, 0))
+            time.sleep(0.04)
+        return self.events(d) == [(1, 0x110, 1), (1, 0x110, 0)] * 20
+
+    def t_only_the_mouse_part_of_a_haste_is_taken(self):
+        import evdev
+        parts = self.haste()
+        try:
+            self.start({"*": {"debounce_ms": 12}})
+            d = self.copy(name="HP, Inc HyperX Pulsefire Haste")
+            copies = [p for p in evdev.list_devices() if evdev.InputDevice(p).phys == "clickwell-debounce"]
+            names = [evdev.InputDevice(p).name for p in copies]
+            mouse, keys = evdev.InputDevice(parts[0].device.path), evdev.InputDevice(parts[4].device.path)
+            self.send(parts[0], (2, 0, 3))
+            self.send(parts[4], (1, 30, 1), (1, 30, 0))
+            return names.count("HP, Inc HyperX Pulsefire Haste") == 1 and len(names) == 2 \
+                and self.events(d) == [(2, 0, 3)] and self.events(mouse) == [] \
+                and self.events(keys) == [(1, 30, 1), (1, 30, 0)]
+        finally:
+            for p in parts:
+                p.close()
+
+    def t_new_times_apply_without_taking_the_mouse_again(self):
+        if self.which != "rust":
+            return None                      # is restarted for every change
+        self.start({"*": {"debounce_ms": 5}})
+        d = self.copy()
+        two = [(1, 0x110, 1), (1, 0x110, 0)] * 2
+        click = [(two[0], 40), (two[1], 50), (two[0], 40), (two[1], 0)]
+
+        def clicks():
+            for ev, gap in click:
+                self.send(self.fake, ev)
+                time.sleep(gap / 1000)
+            return self.events(d, 0.3)
+        first = clicks()
+        for ms in range(6, 81):              # a slider being dragged
+            self.write("settings.json", {"*": {"debounce_ms": ms}})
+        time.sleep(0.3)
+        second = clicks()
+        st = json.loads(Path("/tmp/clickwell-filter").read_text())
+        m = st["mice"][0]
+        say("     status:", json.dumps(st))
+        self.write("settings.json", {"*": {"debounce_ms": 0}})
+        time.sleep(0.3)
+        third = clicks()
+        return first == two and second == two[:2] and third == two and self.proc.poll() is None \
+            and (m["debounce_ms"], m["clicks"], m["passed"], m["stopped"], m["held"]) == (80, 4, 3, 1, True)
+
+    def t_a_new_remap_applies_while_running(self):
+        if self.which != "rust":
+            return None
+        self.start({"*": {"debounce_ms": 5}})
+        self.copy()
+        self.write("settings.json", {"*": {"remap": {"BTN_SIDE": {"type": "key", "keys": "a"}}}})
+        time.sleep(1.2)                      # needs a copy that can type
+        d = self.copy()
+        self.send(self.fake, (1, 0x113, 1), (1, 0x113, 0), gap=0.03)
+        return self.events(d) == [(1, 30, 1), (1, 30, 0)]
+
+    def t_no_permission_is_said(self):
+        if self.which != "rust":
+            return None
+        os.rename("/dev/uinput", "/dev/uinput-gone")
+        try:
+            self.start({"*": {"debounce_ms": 5}})
+            time.sleep(0.8)
+            return "uinput" in json.loads(Path("/tmp/clickwell-filter").read_text())["error"]
+        finally:
+            os.rename("/dev/uinput-gone", "/dev/uinput")
+
+    def t_a_colour_is_stored_only_while_the_mouse_rests(self):
+        """The storing itself takes the mouse 0.6 s, in which it doesn't move the pointer."""
+        if self.which != "rust":
+            return None
+        parts, tape = self.haste(), Path("/tmp/wire")
+        tape.write_text("")
+        self.write("lighting.json", {"color": "ff0000", "brightness": 100, "effect": "solid"})
+        Path("/root/.config/clickwell/light-unsaved").write_text("ff0000")
+        try:
+            self.proc = subprocess.Popen(["/clickwell-rs", "--store-light"], env={**os.environ, "CLICKWELL_TEST_WIRE": str(tape)},
+                                         stdout=open("/tmp/log", "w"), stderr=subprocess.STDOUT)
+            end = time.monotonic() + 7
+            while time.monotonic() < end:    # moving all the time, with a new colour in between
+                self.send(parts[0], (2, 0, 1))
+                time.sleep(0.02)
+                if time.monotonic() > end - 4:
+                    Path("/root/.config/clickwell/light-unsaved").write_text("00ff00")
+            moving = tape.read_text().split()
+            self.send(parts[0], (1, 0x110, 1))
+            time.sleep(4.5)                  # a button held, nothing moves
+            held = tape.read_text().split()
+            self.send(parts[0], (1, 0x110, 0))
+            t = time.monotonic()
+            self.proc.wait(10)
+            took = time.monotonic() - t
+            all_ = tape.read_text().split()
+            say("     tape:", len(moving), "while moving:", " ".join(all_), f"stored {took:.1f} s after the last touch")
+            return "store" not in "".join(held) and 2 <= len(moving) <= 5 and all_[-1] == "store:00ff00" \
+                and "".join(all_).count("store") == 1 and 2.8 < took < 4.5 \
+                and not Path("/root/.config/clickwell/light-unsaved").exists()
+        finally:
+            for p in parts:
+                p.close()
+
     def t_buttons_are_remapped(self):
         self.start({"test-mouse": {"remap": {"BTN_SIDE": {"type": "key", "keys": "ctrl+c"},
                                              "BTN_EXTRA": {"type": "macro", "text": "Hi"},
@@ -202,7 +356,7 @@ class Guest:
         d = self.copy()
         os.makedirs("/tmp/ran-/", exist_ok=True)
         self.send(self.fake, (1, 0x113, 1), (1, 0x113, 0), (1, 0x116, 1), (1, 0x116, 0), (1, 0x114, 1), (1, 0x114, 0),
-                  (1, 0x117, 1), (1, 0x117, 0))
+                  (1, 0x117, 1), (1, 0x117, 0), gap=0.03)
         want = [(1, 29, 1), (1, 46, 1), (1, 46, 0), (1, 29, 0),
                 (1, 42, 1), (1, 35, 1), (1, 35, 0), (1, 42, 0), (1, 23, 1), (1, 23, 0)]
         ok = self.events(d, 0.4) == want
@@ -358,6 +512,8 @@ class Guest:
     def run(self):
         for name in [n for n in dir(self) if n.startswith("t_")]:
             self.fake = self.mouse()
+            for old in Path("/root/.config/clickwell").glob("light*"):
+                old.unlink()
             time.sleep(0.2)
             try:
                 ok = getattr(self, name)()

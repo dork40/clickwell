@@ -393,7 +393,7 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
         let t = json!({"color": c, "stage": stage}).to_string();
         std::fs::write(s.ctx.runtime.join("clickwell-light-state"), t).unwrap();
     };
-    for (what, said) in [("shown", "On the mouse. It is saved as soon as"), ("storing", "On the mouse. Saving…")] {
+    for (what, said) in [("shown", "On the mouse. It is saved when you leave"), ("storing", "On the mouse. Saving…")] {
         stage("1da9b8", what);
         wait(250).await;
         r.is(texts(&win).contains(said), &format!("the window says when it is {what}"));

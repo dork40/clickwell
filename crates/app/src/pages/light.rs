@@ -590,7 +590,7 @@ mod tests {
     #[test]
     fn the_way_of_a_colour_is_said_as_it_is() {
         let say = |p: Progress| way(&p, false, false);
-        assert!(say(Progress::Shown).0.starts_with("On the mouse. It is saved as soon"));
+        assert!(say(Progress::Shown).0.starts_with("On the mouse. It is saved when"));
         assert_eq!(say(Progress::Storing), ("On the mouse. Saving…".into(), true));
         assert_eq!(say(Progress::Stored), ("Saved in the mouse.".into(), false));
         assert_eq!(say(Progress::Unknown), (String::new(), false));

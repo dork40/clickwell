@@ -10,7 +10,14 @@ use gtk::{gdk, glib, graphene, gsk, pango};
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-const RIPPLE: f32 = 0.9;
+/// A click's ring: a few steps and gone. Every step costs the compositor a frame too, and people
+/// click fast here.
+const RIPPLE: Duration = Duration::from_millis(200);
+const RIPPLE_STEP: Duration = Duration::from_millis(40);
+/// An effect plays this long after it was chosen or came into view, then the drawing rests: with
+/// the window open all day it would otherwise be redrawn all day.
+const PLAYS: Duration = Duration::from_secs(8);
+const EFFECT_STEP: Duration = Duration::from_millis(50);
 /// Half the size of the drawing in its own units; the well fills it.
 const EXTENT: f32 = 212.0;
 const WELL: f32 = 200.0;
@@ -300,7 +307,7 @@ impl WidgetImpl for Imp {
             s.append_stroke(&ring.to_path(), &gsk::Stroke::new(1.2), &mix(&still, &lit(1.0), a * 1.6));
         }
         for start in self.ripples.borrow().iter() {
-            let t = (start.elapsed().as_secs_f32() / RIPPLE).min(1.0);
+            let t = start.elapsed().div_duration_f32(RIPPLE).min(1.0);
             let ring = gsk::PathBuilder::new();
             ring.add_circle(&pt(0.0, 8.0), 60.0 + (WELL - 60.0) * (1.0 - (1.0 - t).powi(2)));
             let mut c = if level > 0.15 { light } else { accent };
@@ -447,15 +454,18 @@ impl MouseView {
 
     /// A ring spreading through the well. None when animations are turned off.
     pub fn ripple(&self) {
-        if !self.animations() || self.imp().ripples.borrow().len() > 12 {
+        if !self.animations() || self.imp().ripples.borrow().len() > 3 {
             return;
         }
         self.imp().ripples.borrow_mut().push(Instant::now());
         if self.imp().ticking.replace(true) {
             return;
         }
-        self.add_tick_callback(|w, _| {
-            w.imp().ripples.borrow_mut().retain(|r| r.elapsed().as_secs_f32() < RIPPLE);
+        self.queue_draw();
+        let me = self.downgrade();
+        glib::timeout_add_local(RIPPLE_STEP, move || {
+            let Some(w) = me.upgrade() else { return glib::ControlFlow::Break };
+            w.imp().ripples.borrow_mut().retain(|r| r.elapsed() < RIPPLE);
             w.queue_draw();
             if w.imp().ripples.borrow().is_empty() {
                 w.imp().ticking.set(false);
@@ -473,7 +483,7 @@ impl MouseView {
         self.settings().is_gtk_enable_animations()
     }
 
-    /// Run the effect's animation only while there is one and it can be seen.
+    /// Play the effect for a while if there is one and it can be seen.
     pub fn animate(&self) {
         let look = self.imp().look.borrow();
         let run = look.motion != Motion::Still
@@ -490,11 +500,14 @@ impl MouseView {
         if run {
             self.imp().started.set(Some(Instant::now()));
             let me = self.downgrade();
-            let id = glib::timeout_add_local(Duration::from_millis(50), move || {
-                me.upgrade().map_or(glib::ControlFlow::Break, |m| {
-                    m.queue_draw();
-                    glib::ControlFlow::Continue
-                })
+            let id = glib::timeout_add_local(EFFECT_STEP, move || {
+                let Some(m) = me.upgrade() else { return glib::ControlFlow::Break };
+                m.queue_draw();
+                if m.imp().started.get().is_none_or(|s| s.elapsed() < PLAYS) {
+                    return glib::ControlFlow::Continue;
+                }
+                m.imp().timer.take(); // this one, which ends here
+                glib::ControlFlow::Break
             });
             self.imp().timer.replace(Some(id));
         }

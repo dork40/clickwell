@@ -357,13 +357,13 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
         all::<gtk::Button>(&win).into_iter().filter(|b| b.has_css_class("cw-drop")).collect();
     drops[5].emit_clicked();
     wait(300).await;
-    r.is(s.log.take() == ["show #24d3e6 80% on"], "a colour shows on the mouse at once");
+    r.is(s.ui.mouse.look().rgb == (0x24, 0xd3, 0xe6), "a colour shows in the drawing at once");
     wait(900).await;
-    r.is(s.log.take().is_empty(), "and isn't stored while the hand may be on the mouse");
+    r.is(s.log.take().is_empty(), "and nothing is sent while the hand may be on the mouse");
     let helpers = |c: Vec<Vec<String>>| c.iter().filter(|c| c.last().is_some_and(|l| l == "--store-light")).count();
     r.is(helpers(s.host.take()) == 1, "that is left to a process of its own");
     r.is(keep::pending(&s.ctx) == Some((29, 169, 184)), "which knows the colour as it was dimmed");
-    r.is(texts(&win).contains("rests for 3 seconds"), "the window says so");
+    r.is(texts(&win).contains("Leave the mouse alone for 3 seconds"), "the window says so");
     std::fs::remove_file(s.ctx.dir().join("light-unsaved")).unwrap(); // what the process does
     wait(700).await;
     r.is(texts(&win).contains("Stored in the mouse"), "and says when it's done");
@@ -381,19 +381,21 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
         wait(10).await;
     }
     wait(1000).await;
-    let log = s.log.take();
-    r.is(
-        log.len() == 1 && log[0].starts_with("show"),
-        &format!("many changes in a row show one colour, the last ({})", log.len()),
-    );
+    // the colour waiting for the mouse, which itself hears nothing
+    let waiting = || (keep::pending(&s.ctx), s.log.take().is_empty());
+    let last = clickwell_core::hyperx::scale(s.ui.light_now().rgb, 80);
+    r.is(waiting() == (Some(last), true), "after many changes in a row the last one waits");
     scales[2].set_value(43.0);
     wait(1000).await;
-    r.is(s.log.take().last().is_some_and(|l| l.contains("45%")), "brightness goes in steps of 5");
+    r.is(s.ui.light_now().brightness == 45 && waiting().1, "brightness goes in steps of 5");
     let entry = all::<gtk::Entry>(&win).remove(0);
     entry.set_text("#8f4bff");
     entry.emit_activate();
     wait(1000).await;
-    r.is(s.log.take().last().is_some_and(|l| l.starts_with("show #8f4bff")), "a typed colour code works");
+    r.is(
+        waiting() == (Some(clickwell_core::hyperx::scale((0x8f, 0x4b, 0xff), 45)), true),
+        "a typed colour code works",
+    );
     entry.set_text("purple");
     entry.emit_activate();
     wait(100).await;
@@ -413,11 +415,8 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     let wall = button(&win, "Use it");
     wall.emit_clicked();
     wait(1000).await;
-    let got = s.log.take();
-    r.is(
-        got.last().is_some_and(|l| l.starts_with("show") && !l.contains("8f4bff")),
-        &format!("the wallpaper's colour is used {got:?}"),
-    );
+    let got = s.ui.light_now().rgb;
+    r.is(got != (0x8f, 0x4b, 0xff) && waiting().1, &format!("the wallpaper's colour is used {got:?}"));
     let sw = all::<gtk::Switch>(&win);
     let page = wall.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>().unwrap();
     page.vadjustment().set_value(9999.0);
@@ -431,7 +430,7 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     page.vadjustment().set_value(0.0);
     sw[0].set_active(false);
     wait(1000).await;
-    r.is(s.log.take().last().is_some_and(|l| l.ends_with("off")), "the light can be switched off");
+    r.is(waiting() == (Some((0, 0, 0)), true), "the light can be switched off");
     s.shot(out, "light-off").await;
     sw[0].set_active(true);
 
@@ -697,10 +696,123 @@ async fn by_hand(app: &adw::Application, r: &Report, out: &Path) {
     wait(500).await;
     let after = s.log.take();
     r.is(held.is_empty() && !said, &format!("while a colour is dragged the mouse is left alone {held:?}"));
-    r.is(after.len() == 1 && after[0].starts_with("show"), &format!("let go, it is shown once {after:?}"));
+    r.is(
+        after.is_empty() && keep::pending(&s.ctx).is_some(),
+        &format!("let go, it waits for the mouse to rest {after:?}"),
+    );
     std::fs::write(s.ctx.runtime.join("clickwell-light-problem"), "odd").unwrap();
     wait(700).await;
     r.is(texts(&win).contains("Couldn't store the colour in the mouse: odd."), "a store that fails is reported");
+    s.close().await;
+}
+
+/// Frames the window draws while something happens. Each costs the compositor one too.
+struct Frames(gtk::gdk::FrameClock, Option<glib::SignalHandlerId>, Rc<Cell<u32>>);
+
+impl Frames {
+    fn count(win: &adw::ApplicationWindow) -> Frames {
+        let (clock, n) = (win.frame_clock().unwrap(), Rc::new(Cell::new(0)));
+        let c = n.clone();
+        let id = clock.connect_paint(move |_| c.set(c.get() + 1));
+        Frames(clock, Some(id), n)
+    }
+    /// How many since the last look.
+    fn take(&self, what: &str) -> u32 {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        println!("mark {t:.3} {what}: {} frames", self.2.get());
+        self.2.take()
+    }
+}
+
+impl Drop for Frames {
+    fn drop(&mut self) {
+        self.0.disconnect(self.1.take().unwrap());
+    }
+}
+
+/// What the window costs when the pointer is on it. The desktop's compositor pays for each frame.
+async fn drawing(app: &adw::Application, r: &Report) {
+    let s = Scene::open(app, Kind::Haste).await;
+    let win = s.ui.window.clone();
+    hand("mousemove 1190 890").await;
+    wait(1500).await;
+    let f = Frames::count(&win);
+    let few = |what: &str, most: u32| {
+        let n = f.take(what);
+        r.is(n <= most, &format!("{what}: {n} frames, at most {most}"));
+    };
+    for (key, _) in PAGES {
+        s.page(key).await;
+        wait(900).await;
+        few(&format!("opening {key}"), 4);
+        wait(1500).await;
+        few(&format!("nothing happens on {key}"), 0);
+    }
+    for key in ["light", "clicks"] {
+        s.page(key).await;
+        wait(900).await;
+        f.take("-");
+        for i in 0..60 {
+            hand(&format!("mousemove {} {}", 60 + i % 2, 120 + 8 * i)).await;
+        }
+        few(&format!("the pointer moves over the drawing, {key}"), 0);
+        for i in 0..60 {
+            hand(&format!("mousemove {} {}", 640 + 3 * i, 100 + 9 * i)).await;
+        }
+        wait(400).await;
+        few(&format!("60 moves over the page, {key}"), 14);
+    }
+    s.page("light").await;
+    wait(900).await;
+    f.take("-");
+    let drops: Vec<gtk::Button> =
+        all::<gtk::Button>(&win).into_iter().filter(|b| b.has_css_class("cw-drop")).collect();
+    drops[5].emit_clicked();
+    wait(400).await;
+    few("one colour", 4);
+    wait(1500).await;
+    few("after it", 1);
+    let hue = all::<gtk::Scale>(&win).remove(0);
+    drag(&hue, 0.2, 0.8).await;
+    f.take("a drag in 12 steps");
+    wait(1500).await;
+    few("after it", 3);
+    // values far quicker than a screen shows them
+    s.ui.follows.take();
+    let t = std::time::Instant::now();
+    for i in 0..300 {
+        hue.set_value(f64::from(i));
+        wait(3).await;
+    }
+    f.take("300 colours in a row");
+    let most = t.elapsed().as_millis() as u32 / 50 + 2;
+    let drawn = s.ui.follows.take();
+    r.is(drawn <= most, &format!("300 colours in a row redraw the mouse {drawn} times, at most {most}"));
+    wait(200).await;
+    r.is(s.ui.mouse.look().rgb == s.ui.light_now().rgb, "and the last one is drawn");
+    go(&s.ui.mouse, 0.5).await;
+    wait(500).await;
+    f.take("-");
+    hand("click 1").await;
+    wait(1500).await;
+    few("a click on the drawing", 8);
+    let tiles: Vec<gtk::ToggleButton> =
+        all::<gtk::ToggleButton>(&win).into_iter().filter(|b| b.has_css_class("cw-effect")).collect();
+    tiles[1].set_active(true);
+    wait(2000).await;
+    r.is(f.take("breathing") > 20, "a chosen effect is played");
+    wait(8000).await;
+    f.take("-");
+    wait(1500).await;
+    few("ten seconds later", 0);
+    gtk::Settings::default().unwrap().set_gtk_enable_animations(false);
+    wait(200).await;
+    f.take("-");
+    hand("click 1").await;
+    wait(500).await;
+    few("a click with animations off", 1);
+    gtk::Settings::default().unwrap().set_gtk_enable_animations(true);
+    drop(f);
     s.close().await;
 }
 
@@ -774,6 +886,10 @@ fn main() {
         let (app, hold, out, f) = (app.clone(), app.hold(), out.clone(), f.clone());
         glib::spawn_future_local(async move {
             let r = Report(Cell::new(0));
+            drawing(&app, &r).await;
+            if std::env::var_os("CLICKWELL_UI_DRAWING").is_some() {
+                std::process::exit(0);
+            }
             by_hand(&app, &r, &out).await;
             haste(&app, &r, &out).await;
             gaming(&app, &r, &out).await;

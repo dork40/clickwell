@@ -75,21 +75,61 @@ fn clicks(debounce: i64, edges: &[(i32, i32)]) -> (Vec<(i32, i32)>, Logic) {
 }
 
 #[test]
-fn a_worn_switch_gives_one_click() {
-    // bounces at both ends, and the contact opening in the middle of the click
-    let worn = [(0, 1), (2, 0), (3, 1), (80, 0), (85, 1), (150, 0), (159, 1), (200, 0), (202, 1), (203, 0)];
-    let (out, l) = clicks(12, &worn);
-    assert_eq!(out, [(0, 1), (228, 0)]);
-    assert_eq!((l.clicks, l.passed, l.stopped()), (5, 1, 4));
-    assert!((l.last_gap().unwrap() - 0.002).abs() < 1e-9);
+fn a_normal_click_passes_at_once() {
+    for ms in [0, 1, 25, 80] {
+        assert_eq!(
+            clicks(ms, &[(0, 1), (60, 0), (200, 1), (260, 0)]).0,
+            [(0, 1), (60, 0), (200, 1), (260, 0)],
+            "{ms}"
+        );
+    }
+    // bounces at both ends don't change that
+    let ends = [(0, 1), (2, 0), (3, 1), (80, 0), (82, 1), (83, 0), (200, 1), (260, 0)];
+    let (out, l) = clicks(1, &ends);
+    assert_eq!(out, [(0, 1), (80, 0), (200, 1), (260, 0)]);
+    assert_eq!((l.clicks, l.passed, l.stopped(), l.hold()), (4, 2, 2, 0.0));
 }
 
 #[test]
-fn clicks_further_apart_than_the_time_all_count() {
-    let fast = [(0, 1), (40, 0), (90, 1), (130, 0), (180, 1), (220, 0)];
-    assert_eq!(clicks(12, &fast).0, [(0, 1), (52, 0), (90, 1), (142, 0), (180, 1), (232, 0)]);
-    let (out, l) = clicks(80, &fast); // 50 ms apart: one long click
-    assert_eq!((out, l.stopped()), (vec![(0, 1), (300, 0)], 2));
+fn a_button_that_opens_in_the_middle_of_a_click_learns_to_wait() {
+    // the first gap can't be told from a release; the next ones are known
+    let worn = [(0, 1), (60, 0), (68, 1), (120, 0), (300, 1), (360, 0), (367, 1), (420, 0), (600, 1), (650, 0)];
+    let (out, l) = clicks(1, &worn);
+    assert_eq!(out, [(0, 1), (60, 0), (85, 1), (133, 0), (300, 1), (433, 0), (600, 1), (663, 0)]);
+    assert!((l.hold() - 0.013).abs() < 1e-9 && (l.last_gap().unwrap() - 0.007).abs() < 1e-9);
+    assert_eq!((l.clicks, l.passed, l.stopped()), (5, 4, 1));
+    // another button of the same mouse doesn't wait
+    let mut l = l;
+    feed(&mut l, (1, SIDE, 1), 2.0);
+    assert_eq!(feed(&mut l, (1, SIDE, 0), 2.1), [(1, SIDE, 0)]);
+}
+
+#[test]
+fn a_release_never_waits_longer_than_15_ms() {
+    let (_, mut l) = clicks(80, &[(0, 1), (100, 0), (114, 1), (300, 0)]);
+    assert_eq!(l.hold(), 0.015);
+    feed(&mut l, (1, LEFT, 1), 2.0);
+    feed(&mut l, (1, LEFT, 0), 2.1);
+    assert!((l.deadline().unwrap() - 2.115).abs() < 1e-9);
+    tick(&mut l, 2.2);
+    // a button that got better, or was cleaned, stops waiting
+    for i in 0..310 {
+        let t = 3.0 + f64::from(i);
+        feed(&mut l, (1, LEFT, 1), t);
+        feed(&mut l, (1, LEFT, 0), t + 0.1);
+        tick(&mut l, t + 0.2);
+    }
+    assert_eq!(l.hold(), 0.0);
+}
+
+#[test]
+fn the_chosen_time_only_judges_a_new_press() {
+    let fast = [(0, 1), (40, 0), (73, 1), (107, 0), (140, 1), (180, 0)]; // 15 a second
+    assert_eq!(clicks(30, &fast).0, fast);
+    // 33 ms apart is a bounce at 80 ms, unless the button stays down until those are over
+    let (out, l) = clicks(80, &fast);
+    assert_eq!((out, l.stopped()), (vec![(0, 1), (40, 0), (140, 1), (180, 0)], 1));
+    assert_eq!(clicks(80, &[(0, 1), (40, 0), (90, 1), (200, 0)]).0, [(0, 1), (40, 0), (120, 1), (200, 0)]);
 }
 
 /// Without this a debounce of 5 ms would be worse than none: libinput's own 25 ms don't apply to
@@ -98,20 +138,20 @@ fn clicks_further_apart_than_the_time_all_count() {
 fn never_weaker_than_the_desktops_own_debounce() {
     for ms in [0, 5] {
         let (out, l) = clicks(ms, &[(0, 1), (4, 0), (22, 1), (100, 0), (118, 1), (120, 0)]);
-        assert_eq!(out, [(0, 1), (100 + ms as i32, 0)], "{ms}");
+        assert_eq!(out, [(0, 1), (100, 0)], "{ms}");
         assert_eq!(l.stopped(), 2);
     }
     // a real press that soon is only late, not lost
-    assert_eq!(clicks(5, &[(0, 1), (100, 0), (118, 1), (200, 0)]).0, [(0, 1), (105, 0), (125, 1), (205, 0)]);
+    assert_eq!(clicks(5, &[(0, 1), (100, 0), (118, 1), (200, 0)]).0, [(0, 1), (100, 0), (125, 1), (200, 0)]);
 }
 
 #[test]
 fn a_remapped_button_is_debounced_too() {
     let mut l = logic(20, 0, json!({"BTN_SIDE": {"type": "button", "code": "BTN_MIDDLE"}}));
     assert_eq!(feed(&mut l, (1, SIDE, 1), 0.0), [(1, MIDDLE, 1)]);
-    assert_eq!(feed(&mut l, (1, SIDE, 0), 0.05), []);
-    assert_eq!(l.deadline(), Some(0.07));
-    assert_eq!(tick(&mut l, 0.07), [(1, MIDDLE, 0), SYN]);
+    assert_eq!(feed(&mut l, (1, SIDE, 0), 0.01), []);
+    assert_eq!(l.deadline(), Some(0.025));
+    assert_eq!(tick(&mut l, 0.025), [(1, MIDDLE, 0), SYN]);
 }
 
 #[test]
@@ -122,7 +162,7 @@ fn settings_change_while_a_button_is_held() {
     let mut l = Logic::new(&a);
     feed(&mut l, (1, LEFT, 1), 0.0);
     feed(&mut l, (1, LEFT, 0), 0.5);
-    assert_eq!(tick(&mut l, 0.6), [SYN]); // click-lock keeps it down
+    assert_eq!(tick(&mut l, 0.6), []); // click-lock keeps it down
     feed(&mut l, (1, SIDE, 1), 1.0);
     let mut out = vec![];
     l.update(&a, &b, &mut out);
@@ -134,8 +174,7 @@ fn settings_change_while_a_button_is_held() {
     let (c, mut out) = (rules(9, 0, side("b")), vec![]);
     l.update(&b, &c, &mut out);
     assert_eq!(out, []);
-    feed(&mut l, (1, SIDE, 0), 1.6);
-    assert_eq!(l.deadline(), Some(1.609));
+    assert_eq!(feed(&mut l, (1, SIDE, 0), 1.6), [(1, 48, 0)]);
 }
 
 #[test]
@@ -357,6 +396,7 @@ fn a_software_effect_plays_about_8_frames_a_second_then_restores_the_colour() {
     let s = seen.clone();
     let p = effects::Player::start(
         light,
+        Box::new(|| true),
         Box::new(move |c| {
             s.lock().unwrap().push(c);
             Ok(())
@@ -367,6 +407,30 @@ fn a_software_effect_plays_about_8_frames_a_second_then_restores_the_colour() {
     let seen = seen.lock().unwrap();
     assert!((5..=10).contains(&seen.len()), "{}", seen.len());
     assert_eq!(seen.last(), Some(&(0, 128, 0)));
+}
+
+#[test]
+fn a_software_effect_sends_nothing_while_the_mouse_is_used() {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
+    let (used, sent) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicU32::new(0)));
+    let (u, s) = (used.clone(), sent.clone());
+    let light = effects::with_defaults(&map(json!({"soft_effect": "rainbow"})));
+    let show = Box::new(move |_| {
+        s.fetch_add(1, SeqCst);
+        Ok(())
+    });
+    let p = effects::Player::start(light, Box::new(move || !u.load(SeqCst)), show);
+    let wait = || std::thread::sleep(std::time::Duration::from_millis(400));
+    wait();
+    assert_eq!(sent.load(SeqCst), 0);
+    used.store(false, SeqCst);
+    wait();
+    assert!(sent.load(SeqCst) > 0);
+    used.store(true, SeqCst);
+    wait();
+    let before = sent.load(SeqCst);
+    drop(p); // not even the last frame
+    assert_eq!(sent.load(SeqCst), before);
 }
 
 // ------------------------------------------------------------------ background service
@@ -444,16 +508,18 @@ fn the_colour_follows_the_power_profile() {
     assert_eq!(log.take(), Vec::<String>::new()); // off: the mouse isn't even looked for
     light(true);
     d.poll();
-    d.poll();
+    let now = |d: &mut Daemon| {
+        d.poll();
+        keep::pending(&ctx).map(hyperx::hex).unwrap_or_default()
+    };
+    assert_eq!(now(&mut d), "3584e4");
     std::fs::write(&file, "low-power\n").unwrap();
-    d.poll();
+    assert_eq!(now(&mut d), "00ff00");
     power::push(&ctx, "turbo").unwrap();
-    d.poll();
+    assert_eq!(now(&mut d), "e01b24");
     power::push(&ctx, "auto").unwrap();
-    d.poll();
-    let show = |c: &str| format!("show #{c} 100% on");
-    assert_eq!(log.take(), [show("3584e4"), show("00ff00"), show("e01b24"), show("00ff00")]);
-    assert_eq!(keep::pending(&ctx), Some((0, 255, 0))); // stored when the mouse rests
+    assert_eq!(now(&mut d), "00ff00");
+    assert_eq!(log.take(), Vec::<String>::new()); // all of it waits until the mouse rests
 }
 
 /// A HyperX forgets a shown colour after a few seconds.
@@ -466,10 +532,14 @@ fn a_profiles_colour_stays_while_the_profile_is_on() {
     let log = Log::default();
     let l = log.clone();
     let mut d = Daemon::new(&ctx, Box::new(Unsupported), Box::new(move || Some(haste(&l))));
+    d.resting = Box::new(|| false);
     d.on_focus("x".into());
     d.poll();
+    assert_eq!(log.take(), Vec::<String>::new()); // the mouse is in use
+    d.resting = Box::new(|| true);
     d.poll();
-    assert_eq!(log.take(), ["show #ff0000 100% on"; 3]);
+    d.poll();
+    assert_eq!(log.take(), ["show #ff0000 100% on"; 2]);
     keep::queue(&ctx, (0, 0, 255)).unwrap();
     d.poll(); // a colour being chosen right now goes first
     d.on_focus("y".into());
@@ -651,6 +721,7 @@ fn the_filters_numbers_reach_the_window() {
         passed: 7,
         stopped: 2,
         last_gap_ms: Some(4.5),
+        hold_ms: 13.0,
     };
     let s = status::Status { mice: vec![m], error: Some("no".into()) };
     let b = status::Board::new(&ctx);

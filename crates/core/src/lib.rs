@@ -12,6 +12,8 @@ pub mod devices;
 pub mod effects;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
+#[cfg(test)]
+mod feel_tests;
 pub mod filter;
 pub mod health;
 pub mod hyperx;
@@ -24,6 +26,7 @@ pub mod power;
 pub mod profiles;
 pub mod pyjson;
 pub mod remap;
+pub mod rest;
 pub mod sens;
 pub mod settings;
 pub mod status;

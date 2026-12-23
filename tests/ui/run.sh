@@ -26,7 +26,7 @@ i=0
 while [ ! -e "/tmp/.X11-unix/X$n" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 
 mkdir -m 700 "$tmp/run"
-timeout 200 env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" \
+timeout 300 env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" \
     XDG_DATA_HOME="$tmp/data" XDG_RUNTIME_DIR="$tmp/run" DISPLAY=":$n" GDK_BACKEND=x11 GTK_A11Y="${GTK_A11Y-test}" \
     GSK_RENDERER="${GSK_RENDERER-cairo}" ADW_DISABLE_PORTAL=1 GSETTINGS_BACKEND=memory CLICKWELL_NO_HARDWARE=1 \
-    CLICKWELL_UI_TEST="$out" RUST_BACKTRACE=1 dbus-run-session -- "$exe"
+    ${CLICKWELL_UI_DRAWING+CLICKWELL_UI_DRAWING=1} CLICKWELL_UI_TEST="$out" RUST_BACKTRACE=1 dbus-run-session -- "$exe"

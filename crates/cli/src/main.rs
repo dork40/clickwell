@@ -17,8 +17,8 @@ Without a command, opens the window.
   --toggle [NAME]        flip a profile (default: gaming), print 1 or 0
   --status [NAME]        print 1 if that profile is switched on, else 0
   --power-state NAME     show the colour of quiet, balanced, performance, game or turbo; auto to stop
-  --light RRGGBB [%]     colour of a HyperX Pulsefire Haste; --light off. Shown at once,
-                         stored in the mouse once it has been still for 3 seconds
+  --light RRGGBB [%]     colour of a HyperX Pulsefire Haste; --light off. The mouse
+                         gets it once it has been still for 3 seconds
   --battery [--waybar]   battery levels as JSON
   --health               check that everything Clickwell needs is there
   --export FILE          save every setting to one file
@@ -27,6 +27,7 @@ Without a command, opens the window.
   --daemon               background mode: per-app profiles, tray icon
   --filter               click filter: debounce, click-lock, button remaps
   --store-light          store a colour that isn't in the mouse yet (runs by itself)
+  --renew-filter         restart the click filter after an update (runs by itself)
   --version, --help";
 
 fn fail(code: i32, e: impl std::fmt::Display) -> i32 {
@@ -85,12 +86,12 @@ fn light(ctx: &Ctx, colour: Option<&str>, percent: Option<&str>) -> i32 {
         eprintln!("usage: clickwell --light RRGGBB [brightness%] | off   (sets and saves to the mouse)");
         return 2;
     };
-    let Some(mut dev) = devices::native::probe(ctx).pop() else {
-        return fail(1, "HyperX Pulsefire Haste not connected");
-    };
-    let l = devices::Light { rgb, brightness, ..Default::default() };
-    let noted = || keep::queue(ctx, hyperx::scale(rgb, brightness)).map_err(|e| e.to_string());
-    match dev.set_light(&l, false).and_then(|()| noted()) {
+    match devices::native::probe(ctx).pop() {
+        None => return fail(1, "HyperX Pulsefire Haste not connected"),
+        Some(d) if !d.info().writable => return fail(1, "no permission (the udev rule is missing)"),
+        Some(_) => {}
+    }
+    match keep::queue(ctx, hyperx::scale(rgb, brightness)) {
         Ok(()) => {
             keep::store_soon(ctx);
             0
@@ -159,6 +160,8 @@ fn main() {
         transfer_cli(&ctx, import, after(flag, 1), has("--yes"))
     } else if has("--store-light") {
         keep::run(&ctx)
+    } else if has("--renew-filter") {
+        units::renew_filter(&ctx)
     } else if has("--light") {
         light(&ctx, after("--light", 1), after("--light", 2))
     } else if has("--apply") {

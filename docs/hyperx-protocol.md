@@ -37,10 +37,12 @@ white `81ffffff…02`, off `81000000…02`.
 
 NGENUITY re-sends the frame about 15 times per second, and OpenRGB's driver for
 this mouse notes it falls back to its stored effect a few seconds after the last
-frame. Clickwell sends one frame when a colour has been chosen (slider let go) and
-doesn't repeat it: each one takes the mouse about 6 ms. The colour is then stored with the
-save sequence below, once the mouse rests. A software effect does send 8 frames a second,
-and a profile with a colour of its own one a second.
+frame. A frame takes the mouse about 6 ms, and probably more than that: in a recording on 2026-12-22
+the mouse sent about 500 reports/s in the first second after several colour changes, and about 860/s
+some seconds later (not after every change, and whether movement was lost is unknown). So Clickwell
+sends no frame for a chosen colour any more, only the save sequence below, once the mouse rests.
+A software effect (8 frames a second) and a profile's own colour (one a second) do need frames.
+They are sent only while the mouse has been untouched for a second.
 
 ## Save to mouse (what makes it stick)
 

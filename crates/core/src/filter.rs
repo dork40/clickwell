@@ -14,6 +14,7 @@ use crate::hyperx;
 use crate::keep;
 use crate::pyjson::{Map, int};
 use crate::remap::{self, MacroEvent, Out, Remapper};
+use crate::rest::Hand;
 use crate::settings::{self, ALL};
 use crate::status::{self, Board, Status};
 use crate::sys::{self, Looks, VirtualMouse};
@@ -131,6 +132,11 @@ impl Logic {
 
     pub fn last_gap(&self) -> Option<f64> {
         self.debounce.last_gap
+    }
+
+    /// How long releases wait, in seconds.
+    pub fn hold(&self) -> f64 {
+        self.debounce.hold()
     }
 
     /// One event from the real mouse.
@@ -315,6 +321,7 @@ impl Lane {
             passed: self.logic.passed,
             stopped: self.logic.stopped(),
             last_gap_ms: self.logic.last_gap().map(|s| s * 1000.0),
+            hold_ms: self.logic.hold() * 1000.0,
         }
     }
 
@@ -511,7 +518,9 @@ fn soft_effect(ctx: &Ctx, playing: Option<Player>) -> Option<Player> {
     let what = crate::pyjson::text(light.get("soft_effect")).to_owned();
     println!("clickwell-filter: HyperX software effect '{what}'");
     let mut wire = hyperx::open(ctx);
-    Some(Player::start(light, Box::new(move |rgb| hyperx::show(wire.as_mut(), rgb, 100, true, false))))
+    let mut hand = Hand::on_haste(ctx);
+    let show = Box::new(move |rgb| hyperx::show(wire.as_mut(), rgb, 100, true, false));
+    Some(Player::start(light, Box::new(move || hand.resting()), show))
 }
 
 /// The service: runs until it is told to stop, and follows the settings files by itself.

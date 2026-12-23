@@ -45,7 +45,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 
 | Feature | Status | Test | Still needs live |
 |---|---|---|---|
-| Debounce, click-lock, remaps (button, key, macro, command, off) | done; click-lock and remaps decide as Python does, debounce is better on purpose | `a_worn_switch_gives_one_click`, `click_lock_decides_the_same`, `remaps_behave_the_same`, VM | feel |
+| Debounce, click-lock, remaps (button, key, macro, command, off) | done; click-lock and remaps decide as Python does, debounce is better on purpose | `a_button_that_opens_in_the_middle_of_a_click_learns_to_wait`, `feel_tests`, `click_lock_decides_the_same`, `remaps_behave_the_same`, VM | feel |
 | Mouse comes back after kill, stop, hang | done | VM, with real kernel devices | |
 | No stuck buttons | done | `no_sequence_leaves_a_button_stuck` (300 random runs), VM | |
 | Mouse plugged in later | done | VM | |
@@ -66,18 +66,22 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 | Battery, health check, export/import, reset | top of the window, menu | battery and health: window test; the file dialogs are only written |
 
 The window test (`tests/ui/run.sh`) also checks names for screen readers, reaching the colours with
-Tab, sizes down to 340x420, and that nothing moves when animations are off. No screen reader was used.
+Tab, sizes down to 340x420, that nothing moves when animations are off, and how many
+frames are drawn (none while nothing changes). No screen reader was used.
 
 ## Different on purpose
 
 - Debounce: Python passes a release at once, so a worn contact that opens in the middle of a click still
-  gives two clicks and ends drags (its VM test fails). Here a release waits until the button stayed up for
-  the chosen time. libinput's own 25 ms of debounce don't apply to virtual mice, so the filter adds them.
+  gives two clicks and ends drags (its VM test fails). Here a button that was seen doing that has its
+  releases wait 1.5 times its longest gap + 1 ms, at most 15 ms. All other clicks pass at once. Never less
+  than the 25 ms rules of libinput, which don't apply to virtual mice.
 - The filter follows settings.json and lighting.json while it runs. Python restarts it for every change,
   which lets go of the mouse and takes it again.
-- A HyperX colour is shown when the slider is let go, and stored once, by `--store-light`, when the mouse
-  has rested for 3 seconds. Python stores after every pause, and the pointer stands still for 0.6 s each
-  time. The colour not yet stored is in `light-unsaved`, a file Python ignores.
+- A HyperX colour is sent once, by `--store-light`, when the mouse has rested for 3 seconds. Python shows
+  it at once and stores after every pause; the pointer stands still for 0.6 s each time and may be slower
+  after a frame. The colour not yet stored is in `light-unsaved`, a file Python ignores.
+- Effects and the colour of a profile pause while the mouse is used.
+- After an update the window has the running filter replaced, when no button is held and the mouse rests.
 - Storing a colour leaves the mouse's other settings as they are. Python overwrites them, probably
   including the DPI levels, with the ones NGENUITY had in the capture.
 - Double-click time also sets `org.gnome.desktop.peripherals.mouse double-click` outside GNOME, because GTK

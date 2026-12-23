@@ -63,6 +63,8 @@ pub struct Mouse {
     pub stopped: u64,
     /// How long the contact was open in the last bounce.
     pub last_gap_ms: Option<f64>,
+    /// How long releases wait, because the switch also opens in the middle of clicks. 0: not.
+    pub hold_ms: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -75,7 +77,7 @@ impl Status {
     pub fn json(&self) -> Value {
         let mice = self.mice.iter().map(|m| {
             json!({"name": m.name, "held": m.held, "debounce_ms": m.debounce_ms, "clicks": m.clicks,
-                   "passed": m.passed, "stopped": m.stopped, "last_gap_ms": m.last_gap_ms})
+                   "passed": m.passed, "stopped": m.stopped, "last_gap_ms": m.last_gap_ms, "hold_ms": m.hold_ms})
         });
         json!({"mice": mice.collect::<Vec<_>>(), "error": self.error})
     }
@@ -91,6 +93,7 @@ impl Status {
                 passed: n("passed") as u64,
                 stopped: n("stopped") as u64,
                 last_gap_ms: v["last_gap_ms"].as_f64(),
+                hold_ms: v["hold_ms"].as_f64().unwrap_or(0.0),
             }
         };
         let mice = m.get("mice").and_then(Value::as_array).into_iter().flatten().map(mouse).collect();

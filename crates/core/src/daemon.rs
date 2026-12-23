@@ -3,10 +3,11 @@
 
 use crate::ctx::Ctx;
 use crate::devices::{self, Device};
-use crate::effects::{self, light_file};
+use crate::effects::{self, Resting, light_file};
 use crate::keep;
 use crate::power::Follower;
 use crate::profiles::{self, Applier, GAMING, Profiles};
+use crate::rest::Hand;
 use crate::tray::{self, Tray};
 use crate::units::{self, Running, Service};
 use crate::{backends, settings, windows};
@@ -44,6 +45,8 @@ pub struct Daemon {
     follower: Follower,
     stamps: [Option<SystemTime>; 2],
     pub tray: Option<Tray>,
+    /// Asked before anything is sent to a HyperX.
+    pub resting: Resting,
 }
 
 /// The mouse, looked up on first use. When there is none, look again at most every 30 s.
@@ -65,7 +68,9 @@ fn stamps(ctx: &Ctx) -> [Option<SystemTime>; 2] {
 
 impl Daemon {
     pub fn new(ctx: &Ctx, backend: Box<dyn backends::Backend>, find: FindDevice) -> Self {
+        let mut hand = Hand::on_haste(ctx);
         Daemon {
+            resting: Box::new(move || hand.resting()),
             class: windows::focused(ctx),
             applier: Applier::new(backend),
             active: None,
@@ -119,6 +124,7 @@ impl Daemon {
 
     /// A HyperX forgets a shown colour after a few seconds; without this it goes back to the
     /// stored one while the profile is still on. After the profile that is just what's wanted.
+    /// It also goes back while the mouse is used: a frame every second would slow that down.
     fn keep_profile_light(&mut self) {
         let Some(l) = self.applier.light.clone() else { return };
         // one hand on the light at a time: an effect or a colour being chosen goes first
@@ -127,6 +133,7 @@ impl Daemon {
         }
         if let Some(d) = device(&mut self.dev, &mut self.looked, &mut self.find)
             && d.info().native()
+            && (self.resting)()
             && let Err(e) = d.set_light(&l, false)
         {
             println!("clickwell: profile light failed: {e}");

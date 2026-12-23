@@ -39,3 +39,6 @@ install -Dm644 "data/$id.svg" "$share/icons/hicolor/scalable/apps/$id.svg"
 mkdir -p "$share/applications"
 sed "s|^Exec=.*|Exec=\"$bin/clickwell-rs\"|" "data/$id.desktop" >"$share/applications/$id.desktop"
 echo "Installed. Open \"Clickwell (Rust preview)\" from your app menu."
+if pgrep -x clickwell-rs-wi >/dev/null 2>&1; then
+    echo "It is open now with the old version: close it and open it again."
+fi

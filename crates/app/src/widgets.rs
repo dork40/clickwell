@@ -263,7 +263,13 @@ pub fn page(sections: &[&gtk::Widget]) -> gtk::ScrolledWindow {
     b.add_css_class("cw-page");
     sections.iter().for_each(|s| b.append(*s));
     let clamp = adw::Clamp::builder().maximum_size(640).child(&b).build();
-    gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&clamp).build()
+    // a scrollbar that fades in and out would redraw the window whenever the pointer moves over it
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .overlay_scrolling(false)
+        .vexpand(true)
+        .child(&clamp)
+        .build()
 }
 
 /// A button's text and what it does.

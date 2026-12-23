@@ -104,9 +104,8 @@ impl Follower {
         let native = dev.info().native();
         let l = Light { rgb, ..Light::default() };
         // stored, so the mouse keeps it without anything re-sending it: at once where that is
-        // quick, else as soon as nobody is moving the mouse
-        let done = dev.set_light(&l, !native);
-        if let Err(e) = done {
+        // quick, else as soon as nobody uses the mouse
+        if !native && let Err(e) = dev.set_light(&l, true) {
             println!("clickwell: power lighting failed: {e}");
             return None;
         }

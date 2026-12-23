@@ -170,7 +170,12 @@ pub fn static_rgb(light: &Map) -> Rgb {
 /// Shows one colour; an error means "not there now, try again later".
 pub type Show = Box<dyn FnMut(Rgb) -> std::io::Result<()> + Send>;
 
-/// Plays a software effect until dropped, then shows the saved colour again.
+/// Is the mouse left alone right now? A frame takes it about 6 ms, and seems to slow its reports
+/// down for a second or more.
+pub type Resting = Box<dyn FnMut() -> bool + Send>;
+
+/// Plays a software effect until dropped, then shows the saved colour again. Pauses while the
+/// mouse is used; it falls back to its stored colour by itself then.
 pub struct Player {
     light: Arc<Mutex<Map>>,
     stop: Sender<()>,
@@ -178,7 +183,7 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn start(light: Map, mut show: Show) -> Player {
+    pub fn start(light: Map, mut resting: Resting, mut show: Show) -> Player {
         let (stop, stopped) = channel();
         let light = Arc::new(Mutex::new(light));
         let shared = light.clone();
@@ -186,13 +191,15 @@ impl Player {
         let thread = std::thread::spawn(move || {
             let t0 = Instant::now();
             loop {
-                let ok = show(frame_at(&now(), t0.elapsed().as_secs_f64())).is_ok();
+                let ok = !resting() || show(frame_at(&now(), t0.elapsed().as_secs_f64())).is_ok();
                 let wait = if ok { Duration::from_secs_f64(1.0 / FPS) } else { Duration::from_secs(3) };
                 if stopped.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
                     break;
                 }
             }
-            let _ = show(static_rgb(&now()));
+            if resting() {
+                let _ = show(static_rgb(&now()));
+            }
         });
         Player { light, stop, thread: Some(thread) }
     }

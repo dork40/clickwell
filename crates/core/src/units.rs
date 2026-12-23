@@ -2,6 +2,7 @@
 
 use crate::ctx::{Ctx, Output};
 use crate::pyjson::Map;
+use crate::rest::Hand;
 use crate::settings::write_atomic;
 use crate::{BIN, app_id, effects, filter, status};
 use std::path::{Path, PathBuf};
@@ -125,6 +126,50 @@ pub fn set(ctx: &Ctx, which: Service, on: bool) -> Result<(), String> {
     } else {
         ok(systemctl(ctx, &["disable", "--now", &unit]))
     }
+}
+
+/// Is the running filter an older program than the one installed now? Its file was replaced then.
+fn filter_outdated(ctx: &Ctx) -> bool {
+    let old = format!("{} (deleted)", cli_path().display());
+    let all = std::fs::read_dir(ctx.root.join("proc")).into_iter().flatten().flatten();
+    all.map(|e| e.path()).any(|p| {
+        std::fs::read_link(p.join("exe")).is_ok_and(|x| x.as_os_str() == old.as_str())
+            && std::fs::read(p.join("cmdline")).is_ok_and(|c| c.split(|b| *b == 0).nth(1) == Some(b"--filter"))
+    })
+}
+
+/// After an update the old filter goes on running. Have it replaced at a quiet moment, by a
+/// process of its own, so closing the window doesn't matter.
+pub fn renew_filter_soon(ctx: &Ctx) {
+    if !disabled(ctx) && !ctx.flatpak && filter_outdated(ctx) {
+        let exe = cli_path();
+        if let Err(e) = ctx.host.spawn(&[&exe.to_string_lossy(), "--renew-filter"]) {
+            eprintln!("clickwell: can't restart the click filter: {e}");
+        }
+    }
+}
+
+/// `--renew-filter`: waits until nobody has touched a mouse for a second and no button is held,
+/// then restarts an outdated filter. The exit code.
+pub fn renew_filter(ctx: &Ctx) -> i32 {
+    let Some(_one) = status::Lock::take(&status::runtime(ctx, "clickwell-renew.lock")) else { return 0 };
+    let mut hand = Hand::on_any(ctx);
+    while !disabled(ctx) && filter_outdated(ctx) {
+        match hand.still() {
+            None => {
+                eprintln!("clickwell: can't see whether a mouse button is held, so the old click filter goes on");
+                return 1;
+            }
+            Some(s) if s >= 1.0 => {
+                println!("clickwell: restarting the click filter after an update");
+                return i32::from(
+                    systemctl(ctx, &["try-restart", &Service::Filter.unit()]).is_none_or(|o| o.code != 0),
+                );
+            }
+            Some(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+    0
 }
 
 /// Run the filter only while something needs it. One that already runs reads the settings by

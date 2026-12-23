@@ -1,11 +1,12 @@
 //! Getting a colour into the mouse without anyone feeling it.
 //!
 //! Storing one in a HyperX takes 208 transfers, about 0.6 s, and the pointer stands still
-//! meanwhile. So a new colour is only *shown*, once, and written down as unsaved. A small process
-//! (`--store-light`) waits until the choice has settled and nobody has touched the mouse for a
-//! while, and stores it once. Until then it leaves the mouse alone: a shown colour fades back to
-//! the stored one after a few seconds, and showing it again would cost pointer movement. It is separate from the window, so closing or
-//! killing the window loses nothing; if it dies too, the note is still there for the next start.
+//! meanwhile. Even the three transfers that only show a colour seem to halve its report rate for a
+//! second or more. So nothing at all is sent while the mouse is in use: a new colour is written
+//! down as unsaved, and a small process (`--store-light`) waits until the choice has settled and
+//! nobody has touched the mouse for a while, and stores it, once. It is separate from the window,
+//! so closing or killing the window loses nothing; if it dies too, the note is still there for the
+//! next start.
 
 use crate::Rgb;
 use crate::ctx::Ctx;
@@ -13,15 +14,14 @@ use crate::devices::native;
 use crate::effects;
 use crate::hyperx::{self, Wire, hex, parse_hex};
 use crate::power;
+use crate::rest::Hand;
 use crate::settings::write_atomic;
 use crate::status::{Lock, runtime};
 use crate::units::cli_path;
-use evdev::raw_stream::RawDevice;
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 /// The choice hasn't changed for this long, and the mouse wasn't touched for this long.
 const SETTLED: f64 = 2.0;
@@ -122,67 +122,6 @@ impl Plan {
     }
 }
 
-// ------------------------------------------------------------------ is the mouse being used?
-
-/// Notices any use of the mouse, without taking it or looking at what is done with it. Looks
-/// only when asked, so a moving mouse doesn't wake it up a thousand times a second.
-struct Hand {
-    ctx: Ctx,
-    /// The mouse's own parts and, while the filter holds it, the filter's copy.
-    nodes: Vec<RawDevice>,
-    seen: Option<SystemTime>,
-    last: Instant,
-}
-
-impl Hand {
-    fn new(ctx: &Ctx) -> Hand {
-        Hand { ctx: ctx.clone(), nodes: vec![], seen: None, last: Instant::now() }
-    }
-
-    fn open(&mut self) {
-        let is = |d: &std::path::Path, f: &str, id: u32| {
-            let t = std::fs::read_to_string(d.join("device/id").join(f)).unwrap_or_default();
-            u32::from_str_radix(t.trim(), 16) == Ok(id)
-        };
-        let all = std::fs::read_dir(self.ctx.root.join("sys/class/input")).into_iter().flatten().flatten();
-        let ours = all.filter(|e| {
-            let p = e.path();
-            is(&p, "vendor", hyperx::VENDOR) && is(&p, "product", hyperx::PRODUCT)
-        });
-        let events = ours.filter(|e| e.file_name().to_string_lossy().starts_with("event"));
-        self.nodes = events
-            .filter_map(|e| RawDevice::open(self.ctx.root.join("dev/input").join(e.file_name())).ok())
-            .collect();
-        self.last = Instant::now();
-    }
-
-    fn still(&mut self) -> Option<f64> {
-        let dir = self.ctx.root.join("dev/input").metadata().and_then(|m| m.modified()).ok();
-        if dir != self.seen || self.seen.is_none() {
-            self.seen = dir; // plugged in again, or the filter came or went
-            self.open();
-        }
-        let (mut used, mut lost) = (false, false);
-        for d in &mut self.nodes {
-            let now = Timespec { tv_sec: 0, tv_nsec: 0 };
-            while !lost && poll(&mut [PollFd::new(&*d, PollFlags::IN)], Some(&now)).is_ok_and(|n| n > 0) {
-                match d.fetch_events() {
-                    Ok(e) => used |= e.count() > 0,
-                    Err(_) => lost = true,
-                }
-            }
-            used |= d.get_key_state().is_ok_and(|k| k.iter().next().is_some());
-        }
-        if lost {
-            self.seen = None;
-        }
-        if used || lost {
-            self.last = Instant::now();
-        }
-        (!self.nodes.is_empty()).then(|| self.last.elapsed().as_secs_f64())
-    }
-}
-
 // ------------------------------------------------------------------ --store-light
 
 /// Works until nothing is left to store. The exit code.
@@ -205,7 +144,7 @@ pub fn run(ctx: &Ctx) -> i32 {
 
 /// False if the mouse stays away; its colour stays noted.
 fn work(ctx: &Ctx, wire: &mut dyn Wire, stop: &AtomicBool) -> bool {
-    let (mut plan, mut hand, start, mut failed) = (Plan::default(), Hand::new(ctx), Instant::now(), 0);
+    let (mut plan, mut hand, start, mut failed) = (Plan::default(), Hand::on_haste(ctx), Instant::now(), 0);
     while !stop.load(Ordering::Relaxed) {
         let Some(want) = pending(ctx) else { return true };
         let still = hand.still();

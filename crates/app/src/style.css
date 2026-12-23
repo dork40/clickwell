@@ -1,6 +1,8 @@
 /* Clickwell: petrol water, copper rim, warm text. Colours come from palette-dark/-light.css. */
 
 .cw-window { color: @cw_text; }
+/* no fades: moving the pointer over the window would keep the whole desktop redrawing */
+.cw-window * { transition: none; }
 window.cw-window { background-color: @cw_bg; color: @cw_text; }
 .cw-window headerbar { background: none; box-shadow: none; color: @cw_text; min-height: 44px; }
 .cw-stage { background-color: @cw_stage; padding: 0 18px 18px; }

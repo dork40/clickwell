@@ -49,6 +49,7 @@ fn sum(s: &Status) -> Mouse {
         all.passed += m.passed;
         all.stopped += m.stopped;
         all.last_gap_ms = m.last_gap_ms.or(all.last_gap_ms);
+        all.hold_ms = all.hold_ms.max(m.hold_ms);
     }
     all
 }
@@ -86,7 +87,12 @@ fn working(ms: i64, waiting: bool, running: Option<&Status>, why_not: Option<&st
     let n = plural(all.stopped, "bounce");
     let gap = all.last_gap_ms.map(|g| format!(", the last after {g:.0} ms")).unwrap_or_default();
     let fine = if all.stopped == 0 { " A healthy switch gives none." } else { "" };
-    (format!("Working. {n} stopped in {}{gap}.{fine}", plural(all.clicks, "click")), false)
+    let wait = if all.hold_ms > 0.0 {
+        format!(" This switch also opens in the middle of a click, so letting go counts {:.0} ms later.", all.hold_ms)
+    } else {
+        String::new()
+    };
+    (format!("Working. {n} stopped in {}{gap}.{fine}{wait}", plural(all.clicks, "click")), false)
 }
 
 type Watcher = Rc<dyn Fn()>;
@@ -426,9 +432,8 @@ fn double_click(ui: &Rc<Ui>) -> gtk::Box {
 fn times(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
     let sec = section("Fixing clicks", "", None);
     let show = |v: f64| if v < 1.0 { "Off".into() } else { format!("{v:.0} ms") };
-    let about = "A press sooner than this after a release isn't a new click. If one click counts as two, or \
-                 drags let go by themselves, raise it until that stops. To see it work, choose 80 ms and \
-                 click as fast as you can.";
+    let about = "A press sooner than this after a release isn't a new click. Raise it if one click counts as \
+                 two. Clicks aren't slowed down, but above about 30 ms very fast ones get lost.";
     let deb = Slider::new("Debounce", about, (0.0, 80.0, 1.0), show);
     let me = ui.clone();
     deb.changed(move |v| me.set("debounce_ms", Some((v.round() as i64).into())));
@@ -512,6 +517,8 @@ mod tests {
         let on = Status { mice: vec![m.clone()], error: None };
         let t = |ms, w, s: Option<&Status>, y| working(ms, w, s, y);
         assert_eq!(t(12, false, Some(&on), None).0, "Working. 2 bounces stopped in 40 clicks, the last after 4 ms.");
+        let worn = Status { mice: vec![Mouse { hold_ms: 13.0, ..m.clone() }], error: None };
+        assert!(t(12, false, Some(&worn), None).0.ends_with("letting go counts 13 ms later."));
         assert!(t(12, true, Some(&on), None).0.contains("let go"));
         assert!(t(0, false, None, None).0.starts_with("Off."));
         assert_eq!(t(12, false, None, None), ("Starting…".into(), false));

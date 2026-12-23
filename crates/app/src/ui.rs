@@ -132,10 +132,13 @@ pub enum News {
 
 /// How often a mouse that is lit through another program follows while a colour is being chosen.
 const SHOW_MS: u64 = 125;
-/// A shown colour takes a HyperX about 6 ms in which it may not move the pointer, and choosing is
-/// done with that same mouse. So it gets one, once the slider is let go and nothing changed for
-/// this long; the drawing follows at once.
+/// A HyperX gets nothing while it is used, and choosing is done with that same mouse. The choice is
+/// written down once the slider is let go and nothing changed for this long.
 const SETTLED_MS: u64 = 150;
+/// The window follows a colour being dragged this often. On a 165 Hz screen it would otherwise draw
+/// the whole mouse 165 times a second, and the compositor with it. (Each of these costs two or three
+/// frames, because GTK repaints what changed in every buffer it uses.)
+const DRAW_MS: u64 = 50;
 
 type Listener = Rc<dyn Fn(&Rc<Ui>, News)>;
 
@@ -173,6 +176,11 @@ pub struct Ui {
     pub filter_changed: Cell<bool>,
     /// Since when a mouse button is held down in the window: something may be being dragged.
     pub pressed: Cell<Option<Instant>>,
+    /// The drawing and the pages have yet to follow the light.
+    follow: Later,
+    followed: Cell<Option<Instant>>,
+    /// How often they did.
+    pub follows: Cell<u32>,
     /// The colour to show next. A slow mouse skips the ones in between.
     next_light: Arc<Mutex<Option<Light>>>,
 }
@@ -206,6 +214,9 @@ impl Ui {
             double_click: Later::default(),
             filter_changed: Cell::default(),
             pressed: Cell::default(),
+            follow: Later::default(),
+            followed: Cell::default(),
+            follows: Cell::default(),
             next_light: Arc::default(),
             world,
         })
@@ -429,7 +440,13 @@ impl Ui {
             ui.tell(News::Settings);
             ui.describe();
         });
-        self.in_background(keep::store_soon, |_, ()| ()); // left over from last time
+        self.in_background(
+            |ctx| {
+                keep::store_soon(ctx); // left over from last time
+                units::renew_filter_soon(ctx);
+            },
+            |_, ()| (),
+        );
         // the mouse that answers at once is shown at once; OpenRGB may add more later
         self.detect(&self.usb, false);
         self.detect(&self.slow, true);
@@ -495,8 +512,29 @@ impl Ui {
         effects::as_light(&self.light.borrow())
     }
 
-    /// Change the light: shown at once, stored in the mouse once the user pauses. For a HyperX,
-    /// which can't move the pointer while it stores, `keep` picks the moment.
+    /// The pages and the drawing show the new light: now, or soon if they just did.
+    fn follow_light(self: &Rc<Self>) {
+        let step = Duration::from_millis(DRAW_MS);
+        let now = |ui: &Rc<Ui>| {
+            ui.followed.set(Some(Instant::now()));
+            ui.follows.set(ui.follows.get() + 1);
+            ui.tell(News::Light);
+            ui.describe();
+        };
+        if self.follow.waiting() {
+            return;
+        }
+        match self.followed.get().and_then(|t| step.checked_sub(t.elapsed())) {
+            None => now(self),
+            Some(left) => {
+                let me = self.clone();
+                self.follow.after(left.as_millis() as u64 + 1, move || now(&me));
+            }
+        }
+    }
+
+    /// Change the light: the window shows it at once, the mouse stores it once the user pauses.
+    /// For a HyperX, which can't move the pointer while it stores, `keep` picks the moment.
     pub fn change_light(self: &Rc<Self>, f: impl FnOnce(&mut Light)) {
         let (false, Some(hw)) = (self.filling.get(), self.hw.borrow().clone()) else { return };
         let mut l = self.light_now();
@@ -506,8 +544,7 @@ impl Ui {
         f(&mut l);
         let map = effects::with_light(&self.light.borrow(), &l);
         self.light.replace(map);
-        self.tell(News::Light);
-        self.describe();
+        self.follow_light();
         if hw.info.native() {
             let me = self.clone();
             return self.settled(&self.show, SETTLED_MS, Box::new(move || me.show_light(hw)));
@@ -531,21 +568,18 @@ impl Ui {
         if hw.info.provider == "libratbag" {
             return; // it only changes the mouse when it saves
         }
-        let native = hw.info.native();
-        if native && let Err(e) = keep::queue(self.ctx(), effects::static_rgb(&map)) {
-            self.toast(&format!("Couldn't note the colour: {e}"));
+        if hw.info.native() {
+            if let Err(e) = keep::queue(self.ctx(), effects::static_rgb(&map)) {
+                self.toast(&format!("Couldn't note the colour: {e}"));
+            }
+            // an effect that plays takes the new colour from the file
+            return self.in_background(keep::store_soon, |_, ()| ());
         }
-        // the filter sees the new colour in the file and plays its effect with it
-        let playing = native && effects::soft_wanted(&map);
         let next = self.next_light.clone();
         *next.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
-        self.with_device(hw, "set the colour", move |ctx, d| {
+        self.with_device(hw, "set the colour", move |_, d| {
             let l = next.lock().unwrap_or_else(|e| e.into_inner()).take();
-            let done = l.filter(|_| !playing).map_or(Ok(()), |l| d.set_light(&l, false));
-            if native {
-                keep::store_soon(ctx);
-            }
-            done
+            l.map_or(Ok(()), |l| d.set_light(&l, false))
         });
     }
 

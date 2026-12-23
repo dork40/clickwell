@@ -1,11 +1,18 @@
 //! Click debounce and click-lock, as plain logic with no devices.
 //!
-//! A press goes through at once. A release waits until the button has stayed up for N ms; when the
-//! contact closes again before that, it was a bounce and nothing is sent. So a worn switch that
-//! opens for a moment in the middle of a click gives one click, and a drag doesn't let go.
+//! A click may not feel slow, so nothing waits without a reason:
 //!
-//! libinput does something similar for real mice (25 ms around each edge) but leaves virtual ones
-//! alone, and the filter's copy is virtual. [`DESKTOP_MS`] puts that part back, whatever N is.
+//! - A press goes through at once. Only one that comes sooner after a release than the chosen time
+//!   may be a bounce: it waits until that time is over, and counts if the button is still down then.
+//! - A release goes through at once too. A worn switch, though, also opens for some ms in the middle
+//!   of a click, and at that moment nobody can tell that from a release. A button that was seen
+//!   doing it has its releases wait, a little longer than its own longest gap and never more than
+//!   [`LONGEST`]. A button that doesn't do it never pays for it.
+//! - Within [`DESKTOP_MS`] of the press a release waits for the end of that time. libinput does the
+//!   same to a mouse without the filter, but leaves virtual ones like the filter's copy alone.
+//!
+//! The first gap in the middle of a click thus still gets through, as it does without the filter
+//! (libinput learns the same way), and so do gaps longer than [`LONGEST`].
 
 use crate::pyjson::Map;
 use std::collections::BTreeMap;
@@ -15,6 +22,12 @@ pub const BUTTONS: std::ops::Range<u16> = 0x110..0x118;
 /// What libinput does by itself for a mouse without the filter.
 pub const DESKTOP_MS: i64 = 25;
 const DESKTOP: f64 = DESKTOP_MS as f64 / 1000.0;
+/// The longest a release waits for a contact to close again. No finger is that quick.
+pub const LONGEST: f64 = 0.015;
+/// Closed again for this long, the button was never let go.
+const STEADY: f64 = 0.010;
+/// Clicks without a gap after which a button counts as healthy again.
+const FORGET: u32 = 300;
 
 #[derive(Default, Clone, Copy)]
 struct Button {
@@ -22,8 +35,44 @@ struct Button {
     down: bool,
     /// When to pass on the other state, if the switch still has it by then.
     due: Option<f64>,
+    /// The press that was passed on.
     pressed: Option<f64>,
+    /// The opening that was passed on as a release.
     released: Option<f64>,
+    /// The contact itself: when it last closed and opened.
+    closed: f64,
+    opened: Option<f64>,
+    /// A gap that may have been in the middle of a click; the next moments tell.
+    gap: Option<f64>,
+    /// The longest one that was, and the clicks since the last.
+    worst: f64,
+    clean: u32,
+}
+
+impl Button {
+    /// How long a release waits.
+    fn hold(&self) -> f64 {
+        if self.worst > 0.0 { (self.worst * 1.5 + 0.001).min(LONGEST) } else { 0.0 }
+    }
+
+    /// The contact is still closed: was the gap before that one in the middle of a click?
+    fn learn(&mut self, now: f64) {
+        if now - self.closed >= STEADY
+            && let Some(g) = self.gap.take()
+        {
+            self.worst = self.worst.max(g);
+            self.clean = 0;
+        }
+    }
+
+    fn press(&mut self, at: f64) {
+        self.down = true;
+        self.pressed = Some(at);
+        self.clean += 1;
+        if self.clean > FORGET {
+            self.worst = 0.0;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -43,37 +92,42 @@ impl Debounce {
     /// A physical edge in; the value to send now, or None to hold it back.
     pub fn feed(&mut self, code: u16, value: i32, now: f64) -> Option<i32> {
         let b = self.buttons.entry(code).or_default();
-        let recent = |t: Option<f64>| t.is_some_and(|t| now < t + DESKTOP);
-        let press = value != 0;
-        let waiting = b.due.is_some();
-        // the time since the opposite edge, measured before this one is noted
-        let bounced = recent(if press { b.released } else { b.pressed });
-        let gap = b.released.map(|t| now - t);
-        *(if press { &mut b.pressed } else { &mut b.released }) = Some(now);
-        if b.down == press {
-            if waiting {
-                b.due = None; // back before its time was up: a bounce
-                if press {
+        if value != 0 {
+            let gap = b.opened.map(|t| now - t);
+            b.closed = now;
+            // right after the press is no middle of a click: every switch bounces there
+            let middle = !b.down || b.opened >= b.pressed.map(|t| t + DESKTOP);
+            b.gap = gap.filter(|g| middle && *g < LONGEST);
+            if b.down {
+                if b.due.take().is_some() {
                     self.last_gap = gap;
                 }
+                return None;
+            }
+            let until = b.released.map_or(now, |t| t + self.time.max(DESKTOP));
+            if now < until {
+                b.due = Some(until);
+                return None;
+            }
+            b.press(now);
+            return Some(value);
+        }
+        b.learn(now);
+        let before = b.opened.replace(now);
+        if !b.down {
+            if b.due.take().is_some() {
+                self.last_gap = before.map(|t| b.closed - t);
             }
             return None;
         }
-        if waiting {
+        let until = b.pressed.map_or(now, |t| t + DESKTOP).max(now + b.hold());
+        if now < until {
+            b.due = Some(until);
             return None;
         }
-        let wait = match (press, bounced) {
-            (true, true) => DESKTOP - gap.unwrap_or(0.0),
-            (true, false) => 0.0,
-            (false, true) => self.time.max(DESKTOP),
-            (false, false) => self.time,
-        };
-        if wait > 0.0 {
-            b.due = Some(now + wait);
-            return None;
-        }
-        b.down = press;
-        Some(value)
+        b.down = false;
+        b.released = Some(now);
+        Some(0)
     }
 
     /// Edges to send because their time is up.
@@ -82,7 +136,13 @@ impl Debounce {
         for (&code, b) in &mut self.buttons {
             if b.due.is_some_and(|t| now >= t) {
                 b.due = None;
-                b.down = !b.down;
+                if b.down {
+                    b.down = false;
+                    b.released = b.opened;
+                } else {
+                    b.learn(now);
+                    b.press(b.closed);
+                }
                 out.push((code, i32::from(b.down)));
             }
         }
@@ -96,6 +156,11 @@ impl Debounce {
     /// Presses that may still be passed on.
     pub fn presses_waiting(&self) -> u64 {
         self.buttons.values().filter(|b| b.due.is_some() && !b.down).count() as u64
+    }
+
+    /// How long releases wait now, for the button where it is longest, in seconds.
+    pub fn hold(&self) -> f64 {
+        self.buttons.values().map(Button::hold).fold(0.0, f64::max)
     }
 }
 

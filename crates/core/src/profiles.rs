@@ -217,7 +217,8 @@ fn hardware(
         }
         dev.set_dpi(want as u32)?;
     }
-    if let Some(l) = light.filter(|_| caps.lighting) {
+    // a HyperX gets it from the background service, while nobody uses the mouse
+    if let Some(l) = light.filter(|_| caps.lighting && !dev.info().native()) {
         dev.set_light(&l, false)?;
     }
     Ok(())

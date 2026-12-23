@@ -217,15 +217,99 @@ class Guest:
         self.send(self.fake, (1, L, 0), (1, L, 1), (1, L, 0), gap=0.003)
         return self.events(d) == [(1, L, 1), (1, L, 0)]
 
+    def edges(self, d, *steps):
+        """Write (value, ms until the next) with exact timing. What came in and what a desktop gets
+        out, as [(seconds, value)], by the kernel's clock."""
+        import fcntl
+        import struct
+        fcntl.ioctl(d.fd, 0x400445A0, struct.pack("i", time.CLOCK_MONOTONIC))
+        self.events(d, 0.01)
+        sent, got, t = [], [], time.monotonic()
+
+        def read():                          # often: the kernel keeps only a few events
+            try:
+                got.extend((ev.timestamp(), ev.value) for ev in d.read() if ev.type == 1)
+            except BlockingIOError:
+                pass
+        for value, ms in steps:
+            while time.monotonic() < t:
+                read()
+                time.sleep(max(0.0, min(t - time.monotonic() - 0.0002, 0.002)))
+            sent.append((time.monotonic(), value))
+            self.send(self.fake, (1, 0x110, value))
+            t += ms / 1000
+        time.sleep(0.1)
+        read()
+        return sent, got
+
+    def feel(self, d, name, clicks):
+        """Delays in ms of the press and of the release (the last edge) of each click, given as
+        lists of steps. (doubles, lost, longest press delay, median and longest release delay)"""
+        sent, got = self.edges(d, *[s for c in clicks for s in c])
+        presses, releases, doubles, lost, n = [], [], 0, 0, 0
+        for c in clicks:
+            start, end = sent[n][0], sent[n + len(c) - 1][0]
+            n += len(c)
+            until = sent[n][0] if n < len(sent) else end + 9
+            mine = [g for g in got if start <= g[0] < until]
+            down = [t for t, v in mine if v == 1]
+            up = [t for t, v in mine if v == 0]
+            doubles += max(0, len(down) - 1)
+            lost += not down
+            presses += [(t - start) * 1000 for t in down[:1]]
+            releases += [max(0.0, t - end) * 1000 for t in up[-1:]]
+        presses.sort()
+        releases.sort()
+
+        def q(v):
+            return f"{v[len(v) // 2]:.2f}/{v[int(len(v) * 0.99)]:.2f}"
+        say(f"num  {self.which} {name}: {len(clicks)} clicks, press delay {q(presses)} ms, release {q(releases)} ms "
+            f"(median/99%), {doubles} double, {lost} lost")
+        return doubles, lost, presses[int(len(presses) * 0.99)], releases[len(releases) // 2], releases[-1]
+
+    def t_clicks_are_instant(self):
+        """A healthy switch, at every setting: nothing waits."""
+        self.start({"*": {"debounce_ms": 1}})
+        d = self.copy()
+        for ms in (1, 25):
+            self.write("settings.json", {"*": {"debounce_ms": ms}})
+            time.sleep(0.3)
+            calm = self.feel(d, f"healthy switch, {ms} ms", [[(1, 70), (0, 90)]] * 60)
+            fast = self.feel(d, f"15 clicks a second, {ms} ms", [[(1, 32), (0, 34.6)]] * 60)
+            double = self.feel(d, f"double-clicks, {ms} ms", [[(1, 60), (0, 70)], [(1, 60), (0, 300)]] * 15)
+            for r in (calm, fast, double):
+                if r[:2] != (0, 0) or r[2] > 3 or r[4] > 3:
+                    return False
+        return True
+
     def t_a_worn_switch_gives_one_click(self):
-        """The contact also opens for some ms long after the press: what makes one click count as two."""
-        self.start({"*": {"debounce_ms": 12}})
+        """The contact also opens for 7 to 8 ms long after the press: what makes one click count as
+        two. The first time can't be told from a release; after that no click is doubled."""
+        self.start({"*": {"debounce_ms": 1}})
+        d = self.copy()
+        worn = [[(1, 60), (0, 7.5), (1, 50), (0, 110)], [(1, 70), (0, 100)], [(1, 1), (0, 7), (1, 60), (0, 7), (1, 1), (0, 100)]]
+        first = self.feel(d, "worn switch, its first gap", worn[:1])
+        rest = self.feel(d, "worn switch, 7-8 ms gaps", worn * 25)
+        fast = self.feel(d, "worn switch, 15 a second", [[(1, 28), (0, 7), (1, 2), (0, 29.6)], [(1, 32), (0, 34.6)]] * 30)
+        return first[0] == 1 and rest[:2] == (0, 0) and fast[:2] == (0, 0) and max(rest[2], fast[2]) < 3 \
+            and max(rest[4], fast[4]) < 18
+
+    def t_a_drag_survives_a_worn_switch(self):
+        self.start({"*": {"debounce_ms": 1}})
         d = self.copy()
         L = 0x110
-        for v, gap in ((1, 1), (0, 2), (1, 1), (0, 1), (1, 70), (0, 5), (1, 60), (0, 9), (1, 40), (0, 2), (1, 1), (0, 0)):
+        self.edges(d, (1, 60), (0, 7.5), (1, 60), (0, 100))      # learns
+        moved, got = 0, []
+        for v in (1, 0, 1, 0, 1, 0):
             self.send(self.fake, (1, L, v))
-            time.sleep(gap / 1000)
-        return self.events(d) == [(1, L, 1), (1, L, 0)]
+            end = time.monotonic() + (0.007 if v == 0 else 0.080)
+            while time.monotonic() < end:
+                self.send(self.fake, (2, 0, 1))
+                moved += 1
+                got += self.events(d, 0.0005)
+        got += self.events(d)
+        keys = [e for e in got if e[0] == 1]
+        return keys == [(1, L, 1), (1, L, 0)] and sum(e[2] for e in got if e[0] == 2) == moved
 
     def t_never_weaker_than_the_desktop(self):
         """libinput removes 25 ms bounces from real mice but not from virtual ones, so the filter has to."""
@@ -271,7 +355,7 @@ class Guest:
         self.start({"*": {"debounce_ms": 5}})
         d = self.copy()
         two = [(1, 0x110, 1), (1, 0x110, 0)] * 2
-        click = [(two[0], 40), (two[1], 50), (two[0], 40), (two[1], 0)]
+        click = [(two[0], 40), (two[1], 40), (two[0], 20), (two[1], 0)]
 
         def clicks():
             for ev, gap in click:
@@ -347,6 +431,68 @@ class Guest:
         finally:
             for p in parts:
                 p.close()
+
+    def t_an_effect_pauses_while_the_mouse_is_used(self):
+        if self.which != "rust":
+            return None
+        parts, tape = self.haste(), Path("/tmp/wire")
+        tape.write_text("")
+        self.write("lighting.json", {"color": "ff0000", "brightness": 100, "effect": "solid", "soft_effect": "rainbow"})
+        try:
+            self.start({"*": {"debounce_ms": 5}}, {"CLICKWELL_TEST_WIRE": str(tape)})
+            self.copy(name="HP, Inc HyperX Pulsefire Haste")
+
+            def frames(seconds, moving):
+                before, end = len(tape.read_text().split()), time.monotonic() + seconds
+                while time.monotonic() < end:
+                    if moving:
+                        self.send(parts[0], (2, 0, 1))
+                    time.sleep(0.01)
+                return len(tape.read_text().split()) - before
+            frames(0.3, True)                # one may just have been on its way
+            moving = frames(2, True)
+            rest = frames(3, False)
+            again = (frames(0.3, True), frames(2, True))
+            say("     frames:", moving, "in 2 s of moving,", rest, "in 3 s of rest, then", *again)
+            return moving == 0 and 10 <= rest <= 20 and again[0] <= 3 and again[1] == 0
+        finally:
+            for p in parts:
+                p.close()
+
+    def t_an_update_replaces_the_running_filter_at_a_quiet_moment(self):
+        if self.which != "rust":
+            return None
+        own, asked, sysctl = Path("/tmp/bin/clickwell-rs"), Path("/tmp/asked"), Path("/usr/bin/systemctl")
+        own.parent.mkdir(exist_ok=True)
+        asked.unlink(missing_ok=True)
+        sysctl.write_text('#!/bin/sh\necho "$@" >>/tmp/asked\n')
+        sysctl.chmod(0o755)
+        shutil.copy2("/clickwell-rs", own)
+        env = {**os.environ, "XDG_RUNTIME_DIR": "/tmp"}
+        try:
+            self.write("settings.json", {"*": {"debounce_ms": 5}})
+            self.proc = subprocess.Popen([own, "--filter"], env=env, stdout=open("/tmp/log", "w"), stderr=subprocess.STDOUT)
+            self.copy()
+            if subprocess.run([own, "--renew-filter"], env=env, timeout=5).returncode or asked.exists():
+                return False                 # up to date: nothing to do
+            own.unlink()
+            shutil.copy2("/clickwell-rs", own)
+            self.send(self.fake, (1, 0x110, 1))
+            new = subprocess.Popen([own, "--renew-filter"], env=env, stdout=subprocess.DEVNULL)
+            time.sleep(2.5)
+            held = asked.exists()
+            self.send(self.fake, (1, 0x110, 0))
+            end = time.monotonic() + 2.5
+            while time.monotonic() < end:
+                self.send(self.fake, (2, 0, 1))
+                time.sleep(0.02)
+            moving = asked.exists()
+            new.wait(4)
+            text = asked.read_text().split()
+            say("     asked while held:", held, "while moving:", moving, "then:", *text)
+            return not held and not moving and text == ["--user", "try-restart", "clickwell-rs-filter.service"]
+        finally:
+            sysctl.unlink()
 
     def t_buttons_are_remapped(self):
         self.start({"test-mouse": {"remap": {"BTN_SIDE": {"type": "key", "keys": "ctrl+c"},

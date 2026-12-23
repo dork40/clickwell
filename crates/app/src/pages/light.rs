@@ -186,7 +186,7 @@ fn kept(ui: &Rc<Ui>) -> gtk::Label {
         looking.set(true);
         out.set_visible(true);
         out.set_label(
-            "Not in the mouse yet. It is stored once the mouse rests for 3 seconds; until then the old colour may come back.",
+            "Not in the mouse yet. Leave the mouse alone for 3 seconds and it gets the colour. Nothing is sent while you use it, because that slows the pointer down.",
         );
         let (me, out, looking) = (Rc::downgrade(ui), out.clone(), looking.clone());
         // the first look comes after the choice was written down
@@ -267,8 +267,8 @@ fn effect_section(ui: &Rc<Ui>) -> gtk::Box {
         .homogeneous(true)
         .build();
     b.append(&tiles);
-    let about = dim("This mouse can only store one colour, so Clickwell's background service plays the effect, \
-         8 frames a second. Choose Still if the pointer ever feels slow.");
+    let about = dim("This mouse can only store one colour, so Clickwell's background service plays the effect. \
+         It pauses while you use the mouse, because it would slow the pointer down; the stored colour shows then.");
     about.set_margin_top(10);
     b.append(&about);
     let made: RefCell<Vec<(String, gtk::ToggleButton, gtk::Picture)>> = RefCell::default();

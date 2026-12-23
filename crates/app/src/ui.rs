@@ -132,9 +132,10 @@ pub enum News {
 
 /// How often a mouse that is lit through another program follows while a colour is being chosen.
 const SHOW_MS: u64 = 125;
-/// A HyperX gets nothing while it is used, and choosing is done with that same mouse. The choice is
-/// written down once the slider is let go and nothing changed for this long.
-const SETTLED_MS: u64 = 150;
+/// A HyperX gets nothing while it is used, and choosing is done with that same mouse. It shows the
+/// choice once, when the slider was let go and nothing changed for this long (a held arrow key
+/// repeats faster).
+const SETTLED_MS: u64 = 60;
 /// The window follows a colour being dragged this often. On a 165 Hz screen it would otherwise draw
 /// the whole mouse 165 times a second, and the compositor with it. (Each of these costs two or three
 /// frames, because GTK repaints what changed in every buffer it uses.)
@@ -183,6 +184,8 @@ pub struct Ui {
     pub follows: Cell<u32>,
     /// The colour to show next. A slow mouse skips the ones in between.
     next_light: Arc<Mutex<Option<Light>>>,
+    /// Tells when lighting.json is written.
+    monitor: RefCell<Option<gtk::gio::FileMonitor>>,
 }
 
 impl Ui {
@@ -218,6 +221,7 @@ impl Ui {
             followed: Cell::default(),
             follows: Cell::default(),
             next_light: Arc::default(),
+            monitor: RefCell::default(),
             world,
         })
     }
@@ -376,7 +380,7 @@ impl Ui {
             // a release can get lost, for example to a dialog; the next movement tells, and without
             // one it isn't waited for forever
             if me.pressed.get().is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
-                me.settled(&again, 100, f);
+                me.settled(&again, 30, f);
             } else {
                 f();
             }
@@ -446,13 +450,7 @@ impl Ui {
             ui.tell(News::Settings);
             ui.describe();
         });
-        self.in_background(
-            |ctx| {
-                keep::store_soon(ctx); // left over from last time
-                units::renew_filter_soon(ctx);
-            },
-            |_, ()| (),
-        );
+        self.in_background(units::renew_filter_soon, |_, ()| ());
         // the mouse that answers at once is shown at once; OpenRGB may add more later
         self.detect(&self.usb, false);
         self.detect(&self.slow, true);
@@ -550,11 +548,12 @@ impl Ui {
         f(&mut l);
         let map = effects::with_light(&self.light.borrow(), &l);
         self.light.replace(map);
-        self.follow_light();
         if hw.info.native() {
             let me = self.clone();
-            return self.settled(&self.show, SETTLED_MS, Box::new(move || me.show_light(hw)));
+            self.settled(&self.show, SETTLED_MS, Box::new(move || me.show_light(hw)));
+            return self.follow_light();
         }
+        self.follow_light();
         if !self.show.waiting() {
             let (me, hw) = (self.clone(), hw.clone());
             self.show.after(SHOW_MS, move || me.show_light(hw));
@@ -575,11 +574,7 @@ impl Ui {
             return; // it only changes the mouse when it saves
         }
         if hw.info.native() {
-            if let Err(e) = keep::queue(self.ctx(), effects::static_rgb(&map)) {
-                self.toast(&format!("Couldn't note the colour: {e}"));
-            }
-            // an effect that plays takes the new colour from the file
-            return self.in_background(keep::store_soon, |_, ()| ());
+            return self.keep_light();
         }
         let next = self.next_light.clone();
         *next.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
@@ -587,6 +582,44 @@ impl Ui {
             let l = next.lock().unwrap_or_else(|e| e.into_inner()).take();
             l.map_or(Ok(()), |l| d.set_light(&l, false))
         });
+    }
+
+    /// Have the HyperX show and store what lighting.json says.
+    pub fn keep_light(&self) {
+        let rgb = effects::static_rgb(&effects::load_light(self.ctx()));
+        if let Err(e) = keep::choose(self.ctx(), rgb) {
+            self.toast(&format!("Couldn't note the colour: {e}"));
+        }
+    }
+
+    /// lighting.json was changed by another program, like `--light` or the Python app: show that.
+    fn light_file_changed(self: &Rc<Self>) {
+        let Some(info) = self.lit().filter(|i| i.native()) else { return };
+        if self.show.waiting() {
+            return; // a colour is being chosen here, which is newer
+        }
+        let new = effects::stored(self.ctx(), &info);
+        if effects::with_defaults(&new) != effects::with_defaults(&self.light.borrow()) {
+            self.light.replace(new);
+            self.follow_light();
+        }
+    }
+
+    pub fn watch_light_file(self: &Rc<Self>) {
+        let file = gtk::gio::File::for_path(effects::light_file(self.ctx()));
+        let m = file.monitor_file(gtk::gio::FileMonitorFlags::WATCH_MOVES, gtk::gio::Cancellable::NONE);
+        if let Ok(m) = m {
+            let (me, soon) = (Rc::downgrade(self), Later::default());
+            m.connect_changed(move |_, _, _, _| {
+                let me = me.clone();
+                soon.after(30, move || {
+                    if let Some(ui) = me.upgrade() {
+                        ui.light_file_changed();
+                    }
+                });
+            });
+            self.monitor.replace(Some(m));
+        }
     }
 
     /// "none", "breathing" or "rainbow", played by the background service.

@@ -7,12 +7,14 @@ use adw::prelude::*;
 use clickwell_core::Rgb;
 use clickwell_core::effects::{hsv_to_rgb, rgb_to_hsv};
 use clickwell_core::hyperx::{hex, parse_hex, scale as dimmed};
+use clickwell_core::keep::{self, Progress};
 use clickwell_core::units::{self, Running, Service};
-use clickwell_core::{keep, power, wallpaper};
+use clickwell_core::{power, wallpaper};
 use gtk::{gdk, glib};
 use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 const COLOURS: [(Rgb, &str); 12] = [
     ((0xff, 0x7a, 0x3c), "Ember"),
@@ -170,39 +172,77 @@ fn colour_section(ui: &Rc<Ui>) -> gtk::Box {
     b
 }
 
-/// Says whether the colour is in the mouse already, and why not.
-fn kept(ui: &Rc<Ui>) -> gtk::Label {
-    let l = dim("");
-    l.set_margin_top(12);
-    l.set_visible(false);
-    let (out, looking) = (l.clone(), Rc::new(Cell::new(false)));
-    ui.on_news(move |ui, n| {
-        if !matches!(n, News::Light | News::Hardware) || !ui.lit().is_some_and(|i| i.native()) {
-            return out.set_visible(out.is_visible() && ui.lit().is_some_and(|i| i.native()));
+/// What to say about a colour on its way into the mouse, and whether that can still change by
+/// itself. `held`: it is being dragged. `fresh`: chosen a moment ago.
+fn way(p: &Progress, held: bool, fresh: bool) -> (String, bool) {
+    let (t, on) = match p {
+        _ if held => ("The mouse shows it when you let go.", true),
+        Progress::Waiting | Progress::Left if fresh => ("Sending it to the mouse…", true),
+        Progress::Waiting => ("The mouse gets it as soon as it rests for a moment.", true),
+        Progress::Shown => ("On the mouse. It is saved as soon as the mouse rests for a moment.", true),
+        Progress::Storing => ("On the mouse. Saving…", true),
+        Progress::Stored => ("Saved in the mouse.", false),
+        Progress::Left => ("This colour isn't saved in the mouse yet.", false),
+        Progress::Failed(why) => return (format!("Couldn't put the colour in the mouse: {why}."), true),
+        Progress::Unknown => ("", false),
+    };
+    (t.into(), on)
+}
+
+/// Says whether the colour is on the mouse and in it, and why not.
+fn kept(ui: &Rc<Ui>) -> gtk::Box {
+    let b = line(12);
+    b.set_margin_top(12);
+    b.set_visible(false);
+    let text = label("", &["cw-small"]);
+    text.set_hexpand(true);
+    let save = gtk::Button::builder().label("Save it now").valign(gtk::Align::Center).visible(false).build();
+    b.append(&text);
+    b.append(&save);
+    let (looking, chosen) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(None)));
+    let (me, c) = (ui.clone(), chosen.clone());
+    save.connect_clicked(move |_| {
+        c.set(Some(Instant::now()));
+        me.keep_light();
+        me.tell(News::Light);
+    });
+    let look = {
+        let b = b.clone();
+        move |ui: &Rc<Ui>, chosen: Option<Instant>| {
+            let native = ui.lit().is_some_and(|i| i.native() && i.writable);
+            let fresh = chosen.is_some_and(|t| t.elapsed() < Duration::from_millis(1000));
+            // a choice that isn't written down yet: what is known is about the colour before it
+            let p = if ui.choosing() { Progress::Waiting } else { keep::progress(ui.ctx()) };
+            let held = ui.choosing() && ui.pressed.get().is_some();
+            let (t, on) = way(&p, held, fresh || ui.choosing());
+            save.set_visible(!on && p == Progress::Left);
+            b.set_visible(native && !t.is_empty());
+            if text.label() != t {
+                text.set_label(&t);
+            }
+            native && on
         }
-        if looking.get() || (n == News::Hardware && keep::pending(ui.ctx()).is_none()) {
+    };
+    let look = Rc::new(look);
+    ui.on_news(move |ui, n| {
+        match n {
+            News::Light => chosen.set(ui.choosing().then(Instant::now).or(chosen.get())),
+            News::Hardware => {}
+            _ => return,
+        }
+        if !look(ui, chosen.get()) || looking.replace(true) {
             return;
         }
-        looking.set(true);
-        out.set_visible(true);
-        out.set_label(
-            "Not in the mouse yet. Leave the mouse alone for 3 seconds and it gets the colour. Nothing is sent while you use it, because that slows the pointer down.",
-        );
-        let (me, out, looking) = (Rc::downgrade(ui), out.clone(), looking.clone());
-        // the first look comes after the choice was written down
-        glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
-            if let Some(ui) = me.upgrade().filter(|ui| ui.choosing() || keep::pending(ui.ctx()).is_some()) {
-                if let Some(why) = keep::problem(ui.ctx()) {
-                    out.set_label(&format!("Couldn't store the colour in the mouse: {why}."));
-                }
+        let (me, look, looking, chosen) = (Rc::downgrade(ui), look.clone(), looking.clone(), chosen.clone());
+        glib::timeout_add_local(Duration::from_millis(100), move || {
+            if me.upgrade().is_some_and(|ui| look(&ui, chosen.get())) {
                 return glib::ControlFlow::Continue;
             }
             looking.set(false);
-            out.set_label("Stored in the mouse. It keeps this colour on any computer.");
             glib::ControlFlow::Break
         });
     });
-    l
+    b
 }
 
 fn brightness_section(ui: &Rc<Ui>) -> gtk::Box {
@@ -541,4 +581,21 @@ pub fn build(ui: &Rc<Ui>, open_health: Rc<dyn Fn()>) -> gtk::Widget {
         problem.append(&what);
     });
     p.upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_way_of_a_colour_is_said_as_it_is() {
+        let say = |p: Progress| way(&p, false, false);
+        assert!(say(Progress::Shown).0.starts_with("On the mouse. It is saved as soon"));
+        assert_eq!(say(Progress::Storing), ("On the mouse. Saving…".into(), true));
+        assert_eq!(say(Progress::Stored), ("Saved in the mouse.".into(), false));
+        assert_eq!(say(Progress::Unknown), (String::new(), false));
+        assert!(!say(Progress::Left).1 && way(&Progress::Left, false, true).1);
+        assert!(say(Progress::Failed("odd".into())).0.contains("odd"));
+        assert!(way(&Progress::Stored, true, true).0.contains("let go"));
+    }
 }

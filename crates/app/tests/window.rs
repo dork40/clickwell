@@ -381,14 +381,28 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     wait(300).await;
     r.is(s.ui.mouse.look().rgb == (0x24, 0xd3, 0xe6), "a colour shows in the drawing at once");
     wait(900).await;
-    r.is(s.log.take().is_empty(), "and nothing is sent while the hand may be on the mouse");
+    r.is(s.log.take().is_empty(), "and nothing is sent");
     let helpers = |c: Vec<Vec<String>>| c.iter().filter(|c| c.last().is_some_and(|l| l == "--store-light")).count();
-    r.is(helpers(s.host.take()) == 1, "that is left to a process of its own");
+    r.is(helpers(s.host.take()) == 1, "by the window: that is left to a process of its own");
     r.is(keep::pending(&s.ctx) == Some((29, 169, 184)), "which knows the colour as it was dimmed");
-    r.is(texts(&win).contains("Leave the mouse alone for 3 seconds"), "the window says so");
+    wait(300).await;
+    r.is(texts(&win).contains("isn't saved in the mouse yet"), "a process that doesn't start is noticed");
+    let busy = status::Lock::take(&status::runtime(&s.ctx, "clickwell-light.lock")).unwrap();
+    button(&win, "Save it now").emit_clicked();
+    let stage = |c: &str, stage: &str| {
+        let t = json!({"color": c, "stage": stage}).to_string();
+        std::fs::write(s.ctx.runtime.join("clickwell-light-state"), t).unwrap();
+    };
+    for (what, said) in [("shown", "On the mouse. It is saved as soon as"), ("storing", "On the mouse. Saving…")] {
+        stage("1da9b8", what);
+        wait(250).await;
+        r.is(texts(&win).contains(said), &format!("the window says when it is {what}"));
+    }
     std::fs::remove_file(s.ctx.dir().join("light-unsaved")).unwrap(); // what the process does
-    wait(700).await;
-    r.is(texts(&win).contains("Stored in the mouse"), "and says when it's done");
+    stage("1da9b8", "stored");
+    drop(busy);
+    wait(250).await;
+    r.is(texts(&win).contains("Saved in the mouse."), "and when it's done");
     let file = std::fs::read_to_string(s.ctx.dir().join("lighting.json")).unwrap();
     r.is(
         file == r#"{"color": "24d3e6", "brightness": 80, "effect": "solid"}"#,
@@ -396,6 +410,17 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     );
     r.is(drops[5].has_css_class("chosen"), "the chosen colour is marked");
     s.shot(out, "light-lagoon").await;
+
+    // `clickwell-rs --light` in a terminal, or the Python app, while the window is open
+    let theirs = r#"{"color": "ff0000", "brightness": 40, "effect": "solid"}"#;
+    settings::write_atomic(&s.ctx.dir().join("lighting.json"), theirs).unwrap();
+    wait(400).await;
+    let l = s.ui.light_now();
+    r.is((l.rgb, l.brightness) == ((255, 0, 0), 40), "a colour set by another program shows in the window");
+    r.is(s.ui.mouse.look().rgb == (255, 0, 0) && !drops[5].has_css_class("chosen"), "in the drawing and the page");
+    r.is(keep::pending(&s.ctx).is_none() && s.host.take().is_empty(), "which sends nothing because of it");
+    s.ui.change_light(|l| l.brightness = 80);
+    wait(300).await;
 
     let scales = all::<gtk::Scale>(&win);
     for v in 0..60 {
@@ -783,18 +808,20 @@ async fn by_hand(app: &adw::Application, r: &Report, out: &Path) {
         go(&hue, 0.2 + 0.05 * f64::from(i)).await;
         wait(100).await;
     }
-    let (held, said) = (s.log.take(), texts(&win).contains("Stored in the mouse"));
+    let (held, said) = (s.log.take(), keep::pending(&s.ctx).is_some() || !texts(&win).contains("when you let go"));
     hand("mouseup 1").await;
-    wait(500).await;
+    let t = std::time::Instant::now();
+    while keep::pending(&s.ctx).is_none() && t.elapsed().as_secs() < 2 {
+        wait(5).await;
+    }
+    println!("     let go, and {} ms later the process is told", t.elapsed().as_millis());
+    wait(100).await;
     let after = s.log.take();
     r.is(held.is_empty() && !said, &format!("while a colour is dragged the mouse is left alone {held:?}"));
-    r.is(
-        after.is_empty() && keep::pending(&s.ctx).is_some(),
-        &format!("let go, it waits for the mouse to rest {after:?}"),
-    );
+    r.is(after.is_empty() && keep::pending(&s.ctx).is_some(), &format!("let go, it is on its way {after:?}"));
     std::fs::write(s.ctx.runtime.join("clickwell-light-problem"), "odd").unwrap();
     wait(700).await;
-    r.is(texts(&win).contains("Couldn't store the colour in the mouse: odd."), "a store that fails is reported");
+    r.is(texts(&win).contains("Couldn't put the colour in the mouse: odd."), "a store that fails is reported");
     s.close().await;
 }
 
@@ -908,6 +935,22 @@ async fn drawing(app: &adw::Application, r: &Report) {
     s.close().await;
 }
 
+/// A colour that never got into the mouse, because the laptop was switched off just then.
+async fn left_over(app: &adw::Application, r: &Report) {
+    let s = Scene::open(app, Kind::Haste).await;
+    keep::queue(&s.ctx, (0, 0, 255)).unwrap();
+    s.host.take();
+    s.ui.look();
+    wait(600).await;
+    let sent = |s: &Scene| s.host.take().iter().filter(|c| c.last().is_some_and(|l| l == "--store-light")).count();
+    let (n, t) = (sent(&s), texts(&s.ui.window));
+    r.is(n == 0 && t.contains("isn't saved in the mouse yet"), "opening the window says so, and changes nothing");
+    button(&s.ui.window, "Save it now").emit_clicked();
+    wait(200).await;
+    r.is(sent(&s) == 1, "a button does");
+    s.close().await;
+}
+
 async fn gaming(app: &adw::Application, r: &Report, out: &Path) {
     let s = Scene::open(app, Kind::Gaming).await;
     let win = s.ui.window.clone();
@@ -995,6 +1038,7 @@ fn main() {
             }
             by_hand(&app, &r, &out).await;
             haste(&app, &r, &out).await;
+            left_over(&app, &r).await;
             gaming(&app, &r, &out).await;
             states(&app, &r, &out).await;
             f.set(r.0.get());

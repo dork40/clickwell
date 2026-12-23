@@ -451,6 +451,7 @@ pub fn build(app: &adw::Application, world: World) -> Rc<Ui> {
     ui.tell(News::Settings);
     ui.describe();
     ui.look();
+    ui.watch_light_file();
     let me = ui.clone();
     glib::timeout_add_local_once(Duration::from_millis(600), move || health::first_run(&me));
     ui

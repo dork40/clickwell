@@ -108,6 +108,13 @@ pub fn save_sequence((r, g, b): Rgb) -> Vec<Op> {
     ops
 }
 
+/// The same, with the colour shown right before and after it. Showing hides what is stored, so
+/// neither the old colour nor a half-written one should be seen meanwhile.
+pub fn seen_save(rgb: Rgb) -> Vec<Op> {
+    let show = || frame(rgb, 100, true).map(Op::Set);
+    show().into_iter().chain(save_sequence(rgb)).chain(show()).collect()
+}
+
 /// "ff8800" or "#ff8800".
 pub fn parse_hex(s: &str) -> Option<Rgb> {
     let s = s.trim().trim_start_matches('#');
@@ -188,12 +195,16 @@ struct Tape(PathBuf);
 impl Wire for Tape {
     fn send(&mut self, ops: &[Op]) -> io::Result<()> {
         use std::io::Write;
-        let colour = ops.iter().find_map(|o| match o {
-            Op::Set(p) if p[0] == 0x81 || p[0] == 0x80 => Some(hex((p[1], p[2], p[3]))),
-            _ => None,
-        });
-        let what = if ops.len() > 3 { "store" } else { "show" };
-        writeln!(File::options().append(true).open(&self.0)?, "{what}:{}", colour.unwrap_or_default())
+        let mut did: Vec<String> = ops
+            .iter()
+            .filter_map(|o| match o {
+                Op::Set(p) if p[0] == 0x81 => Some(format!("show:{}\n", hex((p[1], p[2], p[3])))),
+                Op::Set(p) if p[0] == 0x80 => Some(format!("store:{}\n", hex((p[1], p[2], p[3])))),
+                _ => None,
+            })
+            .collect();
+        did.dedup(); // storing repeats its packet
+        File::options().append(true).open(&self.0)?.write_all(did.concat().as_bytes())
     }
 }
 

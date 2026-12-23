@@ -17,8 +17,8 @@ Without a command, opens the window.
   --toggle [NAME]        flip a profile (default: gaming), print 1 or 0
   --status [NAME]        print 1 if that profile is switched on, else 0
   --power-state NAME     show the colour of quiet, balanced, performance, game or turbo; auto to stop
-  --light RRGGBB [%]     colour of a HyperX Pulsefire Haste; --light off. The mouse
-                         gets it once it has been still for 3 seconds
+  --light RRGGBB [%]     colour of a HyperX Pulsefire Haste; --light off. It shows at
+                         once and is stored when the mouse rests for a moment
   --battery [--waybar]   battery levels as JSON
   --health               check that everything Clickwell needs is there
   --export FILE          save every setting to one file
@@ -82,20 +82,25 @@ fn light(ctx: &Ctx, colour: Option<&str>, percent: Option<&str>) -> i32 {
         Some("off") => Some((0, 0, 0)),
         c => c.and_then(parse_hex),
     };
-    let (Some(rgb), Ok(brightness)) = (rgb, percent.unwrap_or("100").trim_end_matches('%').parse()) else {
+    let (Some(rgb), Ok(brightness)) = (rgb, percent.unwrap_or("100").trim_end_matches('%').parse::<i64>()) else {
         eprintln!("usage: clickwell --light RRGGBB [brightness%] | off   (sets and saves to the mouse)");
         return 2;
     };
-    match devices::native::probe(ctx).pop() {
+    let info = match devices::native::probe(ctx).pop() {
         None => return fail(1, "HyperX Pulsefire Haste not connected"),
         Some(d) if !d.info().writable => return fail(1, "no permission (the udev rule is missing)"),
-        Some(_) => {}
+        Some(d) => d.info().clone(),
+    };
+    // what a choice in the window does: the file, the window and the mouse always agree
+    let old = effects::stored(ctx, &info);
+    let mut l = effects::as_light(&old);
+    l.on = rgb != (0, 0, 0) && brightness > 0;
+    if l.on {
+        (l.rgb, l.brightness) = (rgb, brightness.clamp(5, 100));
     }
-    match keep::queue(ctx, hyperx::scale(rgb, brightness)) {
-        Ok(()) => {
-            keep::store_soon(ctx);
-            0
-        }
+    let map = effects::with_light(&old, &l);
+    match effects::store(ctx, &info, &map).and_then(|()| keep::choose(ctx, effects::static_rgb(&map))) {
+        Ok(()) => 0,
         Err(e) => fail(1, e),
     }
 }

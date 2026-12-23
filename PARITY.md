@@ -16,7 +16,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 | `--status --toggle --power-state --battery --waybar --health --export --import --yes --apply --version` | done | `crates/cli/tests/world.rs` runs the program | |
 | `--daemon` | done | `background_service_switches_profiles_and_shows_a_tray_icon` | your panel |
 | `--filter` (and the old name `--debounce`) | done | `tests/vm/filter_vm.py` | your mouse |
-| `--light RRGGBB [%]` (was `python -m clickwell.hyperx`) | done | arguments only | your mouse |
+| `--light RRGGBB [%]` (was `python -m clickwell.hyperx`) | done | VM | your mouse |
 | User services | done; own names while on trial (`clickwell-rs.service`, `clickwell-rs-filter.service`), never together with the old ones | `services_start_stop_and_never_run_beside_the_old_ones` (fake systemctl) | real systemd |
 | udev rule | the same file | `health_offers_fixes_through_pkexec_only` | |
 
@@ -34,7 +34,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 
 | Feature | Status | Test | Still needs live |
 |---|---|---|---|
-| HyperX Pulsefire Haste 03f0:0f8f: colour, brightness, save | done, packets byte for byte same except the settings block, which stays the mouse's own; stored only while the mouse rests | `hyperx_packets_are_byte_identical`, `storing_a_colour_leaves_the_mouses_own_settings_alone`, `a_colour_is_stored_once_and_only_while_nobody_uses_the_mouse`, VM; once on a real mouse | how it feels |
+| HyperX Pulsefire Haste 03f0:0f8f: colour, brightness, save | done, packets byte for byte same except the settings block, which stays the mouse's own; shown at once, stored while the mouse rests | `hyperx_packets_are_byte_identical`, `storing_a_colour_leaves_the_mouses_own_settings_alone`, `a_picked_colour_shows_at_once_and_is_stored_at_the_first_short_rest`, VM; once on a real mouse | how it feels |
 | libratbag: light, effects, DPI, report rate, buttons | done | fake bus, and `ratbag_dbus.rs` over a private D-Bus that checks value types | a libratbag mouse |
 | OpenRGB SDK | done, packets byte for byte same | `openrgb_packets_are_byte_identical` | a real server |
 | Starting and stopping the OpenRGB server | done | none | yes |
@@ -65,21 +65,29 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 | Calculator tab | Tools page | `sensitivity_maths_matches`, window test |
 | Battery, health check, export/import, reset | top of the window, menu | battery and health: window test; the file dialogs are only written |
 
-The window test (`tests/ui/run.sh`) also checks names for screen readers, reaching the colours with
+The window test (`tests/ui/run.sh`; the parts done with a pointer also on a private KWin with
+`tests/ui/run.sh wayland`) also checks names for screen readers, reaching the colours with
 Tab, sizes down to 340x420, that nothing moves when animations are off, and how many
 frames are drawn (none while nothing changes). No screen reader was used.
 
 ## Different on purpose
 
+- Debounce is a switch, "Stop accidental double clicks" (12 ms at first), with a slider from 5 to 80 ms.
+  In settings.json 0 is still off and everything else on.
 - Debounce: Python passes a release at once, so a worn contact that opens in the middle of a click still
-  gives two clicks and ends drags (its VM test fails). Here a button that was seen doing that has its
-  releases wait 1.5 times its longest gap + 1 ms, at most 15 ms. All other clicks pass at once. Never less
-  than the 25 ms rules of libinput, which don't apply to virtual mice.
+  gives two clicks and ends drags (its VM test fails). Here a press within the chosen time (at least 15 ms)
+  of the button opening is no new click; only if it is then held for 250 ms it counts, as a drag. A button
+  seen opening in the middle of a click also has its releases wait 1.5 times its longest gap + 1 ms, at
+  most 15 ms, so drags survive. All other clicks pass at once. Never less than the 25 ms rules of
+  libinput, which don't apply to virtual mice.
+- Scrolling over a slider never changes it, sideways neither.
 - The filter follows settings.json and lighting.json while it runs. Python restarts it for every change,
   which lets go of the mouse and takes it again.
-- A HyperX colour is sent once, by `--store-light`, when the mouse has rested for 3 seconds. Python shows
-  it at once and stores after every pause; the pointer stands still for 0.6 s each time and may be slower
-  after a frame. The colour not yet stored is in `light-unsaved`, a file Python ignores.
+- A HyperX colour is shown once, at once, and stored by `--store-light` when the mouse has rested for
+  0.7 seconds (2 seconds when several colours are tried in a row). Python stores after every pause, also
+  while the mouse moves; the pointer stands still for 0.6 to 1.4 s each time. The colour not yet stored is in
+  `light-unsaved`, a file Python ignores. One left over is stored by the services, not by opening the window.
+- `--light` also writes lighting.json, and an open window follows that file.
 - Effects and the colour of a profile pause while the mouse is used.
 - After an update the window has the running filter replaced, when no button is held and the mouse rests.
 - Storing a colour leaves the mouse's other settings as they are. Python overwrites them, probably

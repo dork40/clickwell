@@ -1,15 +1,15 @@
 //! Getting a colour into the mouse: seen at once, kept for good, and without anyone feeling it.
 //!
 //! A *shown* colour takes three transfers and lasts some seconds; then the mouse falls back to the
-//! one it has stored. *Storing* takes 208, about 0.6 s, and the pointer stands still meanwhile. So
+//! one it has stored. *Storing* takes 208, about 0.6 to 1.4 s, and the pointer stands still meanwhile. So
 //! a new colour is written down as unsaved, and a small process (`--store-light`) shows it right
 //! away and stores it, once, at the first short rest of the mouse. Nothing is sent while the mouse
 //! moves, except that one showing. The process is separate from the window, so closing or killing
 //! the window loses nothing; if it dies too, the note is still there.
 //!
 //! The colour is shown once more just before and after the storing, as part of the same sequence.
-//! NGENUITY too stores in between shown frames. A mouse that shows a colour doesn't look at the
-//! stored one, so the old one or a half-written one shouldn't be seen.
+//! While the mouse shows a colour it shouldn't look at the stored one, so neither the old one nor a
+//! half-written one should be seen (assumed: see docs/hyperx-protocol.md).
 
 use crate::Rgb;
 use crate::ctx::Ctx;

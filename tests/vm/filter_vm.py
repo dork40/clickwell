@@ -411,13 +411,15 @@ class Guest:
             os.rename("/dev/uinput-gone", "/dev/uinput")
 
     def t_a_colour_is_stored_only_while_the_mouse_rests(self):
-        """The storing itself takes the mouse 0.6 s, in which it doesn't move the pointer."""
+        """The storing itself takes the mouse 0.6 to 1.4 s, in which it doesn't move the pointer."""
         if self.which != "rust":
             return None
         parts, tape = self.haste(), Path("/tmp/wire")
         tape.write_text("")
         self.write("lighting.json", {"color": "ff0000", "brightness": 100, "effect": "solid"})
         Path("/root/.config/clickwell/light-unsaved").write_text("ff0000")
+        new = Path("/tmp/new-colour")
+        new.write_text("00ff00")
         try:
             self.proc = subprocess.Popen(["/clickwell-rs", "--store-light"], env={**os.environ, "CLICKWELL_TEST_WIRE": str(tape)},
                                          stdout=open("/tmp/log", "w"), stderr=subprocess.STDOUT)
@@ -425,8 +427,8 @@ class Guest:
             while time.monotonic() < end:    # moving all the time, with a new colour in between
                 self.send(parts[0], (2, 0, 1))
                 time.sleep(0.02)
-                if time.monotonic() > end - 4:
-                    Path("/root/.config/clickwell/light-unsaved").write_text("00ff00")
+                if time.monotonic() > end - 4 and new.exists():
+                    new.rename("/root/.config/clickwell/light-unsaved")     # whole, as the window does it
             moving = tape.read_text().split()
             self.send(parts[0], (1, 0x110, 1))
             time.sleep(4.5)                  # a button held, nothing moves
@@ -437,8 +439,65 @@ class Guest:
             took = time.monotonic() - t
             all_ = tape.read_text().split()
             say("     tape:", len(moving), "while moving:", " ".join(all_), f"stored {took:.1f} s after the last touch")
-            return "store" not in "".join(held) and not moving and all_[-1] == "store:00ff00" \
-                and "".join(all_).count("store") == 1 and 2.8 < took < 4.5 \
+            return not held and not moving and all_ == ["show:00ff00", "store:00ff00", "show:00ff00"] and took < 1.6 \
+                and not Path("/root/.config/clickwell/light-unsaved").exists()
+        finally:
+            for p in parts:
+                p.close()
+
+    def t_a_picked_colour_shows_at_once_and_stays(self):
+        """`--light`, which does what a click on a colour in the window does."""
+        if self.which != "rust":
+            return None
+        parts, tape = self.haste(), Path("/tmp/wire")
+        tape.write_text("")
+        light, state = Path("/root/.config/clickwell/lighting.json"), Path("/tmp/clickwell-light-state")
+        state.unlink(missing_ok=True)
+        self.write("lighting.json", {"color": "ffffff", "brightness": 100, "effect": "solid"})
+        env = {**os.environ, "CLICKWELL_TEST_WIRE": str(tape)}
+
+        def pick(colour, *percent, moving=True):
+            """ms until it was sent, while the mouse moves or rests"""
+            n, t = len(tape.read_text().split()), time.monotonic()
+            p = subprocess.Popen(["/clickwell-rs", "--light", colour, *percent], env=env)
+            while len(tape.read_text().split()) == n and time.monotonic() - t < 3:
+                if moving:
+                    self.send(parts[0], (2, 0, 1))
+                time.sleep(0.002)
+            took = (time.monotonic() - t) * 1000
+            p.wait()
+            return took
+
+        def move(seconds):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                self.send(parts[0], (2, 0, 1))
+                time.sleep(0.01)
+
+        def stored(limit=6):
+            t = time.monotonic()
+            while '"stored"' not in state.read_text() and time.monotonic() - t < limit:
+                time.sleep(0.01)
+            return time.monotonic() - t
+        try:
+            first = pick("ff0000")
+            move(4)
+            second = pick("0000ff", "50")
+            move(1)
+            some = tape.read_text().split()
+            rest = stored()
+            both = tape.read_text().split()
+            agrees = json.loads(light.read_text())
+            time.sleep(5.5)
+            third = pick("00ff00", moving=False)
+            alone = stored()
+            all_ = tape.read_text().split()
+            say(f"     shown after {first:.0f}, {second:.0f} and {third:.0f} ms, stored {rest:.2f} s after the last move "
+                f"and {alone:.2f} s after a single pick:", *all_)
+            blue, green = ["show:000080", "store:000080", "show:000080"], ["show:00ff00", "store:00ff00", "show:00ff00"]
+            return max(first, second, third) < 150 and some == ["show:ff0000", "show:000080"] \
+                and both == some + blue and all_ == both + green[:1] + green and rest < 1.6 and alone < 1.3 \
+                and agrees == {"color": "0000ff", "brightness": 50, "effect": "solid"} \
                 and not Path("/root/.config/clickwell/light-unsaved").exists()
         finally:
             for p in parts:

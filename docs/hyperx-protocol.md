@@ -40,7 +40,8 @@ this mouse notes it falls back to its stored effect a few seconds after the last
 frame. A frame takes the mouse about 6 ms, and probably more than that: in a recording on 2026-12-22
 the mouse sent about 500 reports/s in the first second after several colour changes, and about 860/s
 some seconds later (not after every change, and whether movement was lost is unknown). So Clickwell
-sends no frame for a chosen colour any more, only the save sequence below, once the mouse rests.
+sends one frame when a colour is chosen, and otherwise only while the mouse makes a pause: at most every
+2.5 s until the colour can be saved, so the mouse doesn't go back to the stored one before that.
 A software effect (8 frames a second) and a profile's own colour (one a second) do need frames.
 They are sent only while the mouse has been untouched for a second.
 
@@ -65,6 +66,13 @@ The mouse echoes each `04 xx` command with status byte `[3]=01`.
 Verified on the real mouse: Clickwell's save gets byte-identical replies to
 NGENUITY's for the same colour, and the effect checksum changes with the colour.
 
+What the light does during a save has not been seen by anybody on purpose; the owner of a mouse saw "a
+different shade" between two colours when a save ran without frames around it. A likely reason is the
+effect being replaced frame by frame in step 4. Clickwell therefore sends one direct frame right before
+step 1 and one right after step 6, in the same claim of the interface. (NGENUITY streams frames while a
+colour is being chosen, so a save after a frame is nothing new to the mouse; whether it streams during the
+save wasn't written down.) That this hides the change is an **assumption**.
+
 ### The settings block (steps 1 and 2)
 
 Step 2 replaces **all** of the mouse's settings, not only the light's. NGENUITY sends the
@@ -87,7 +95,7 @@ nothing is stored and the colour stays noted as unsaved. Leaving step 2 out inst
 never been seen from NGENUITY, so it isn't done.
 
 Cost, measured on the real mouse: a transfer takes about 2 ms, 5 ms during a save. So a direct frame is
-about 6 ms and a save 0.6 s or more, spread evenly over its 208 transfers: there is no single slow
+about 6 ms and a save 0.6 to 1.4 s, spread evenly over its 208 transfers: there is no single slow
 step to leave out. The pointer was reported to stop during it, so save only while the mouse rests.
 
 ## Other traffic seen (not used by Clickwell)

@@ -3,7 +3,7 @@
 //! A *shown* colour takes three transfers and lasts some seconds; then the mouse falls back to the
 //! one it has stored. *Storing* takes 208, about 0.6 to 1.4 s, and the pointer stands still meanwhile. So
 //! a new colour is written down as unsaved, and a small process (`--store-light`) shows it right
-//! away and stores it, once, at the first short rest of the mouse. Nothing is sent while the mouse
+//! away and stores it, once, when nobody has touched the mouse for a while. Nothing is sent while the mouse
 //! moves, except that one showing. The process is separate from the window, so closing or killing
 //! the window loses nothing; if it dies too, the note is still there.
 //!
@@ -28,18 +28,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// The choice hasn't changed for this long, and the mouse wasn't touched for this long.
+/// The choice hasn't changed for this long, and the mouse wasn't touched for this long. The second
+/// is long on purpose: a short rest is only a pause between two movements, and storing then stops
+/// the pointer in the next one.
 const SETTLED: f64 = 0.7;
-const STILL: f64 = 0.7;
+const STILL: f64 = 20.0;
 /// Someone who chose again within [`TRYING`] is trying colours out: wait for the last one.
 const SETTLED_AGAIN: f64 = 2.0;
 const TRYING: f64 = 5.0;
 /// When input devices can't be read, nobody knows whether the mouse moves.
-const BLIND: f64 = 2.0;
+const BLIND: f64 = 20.0;
 /// While a colour can't be stored yet, show it again this long after the last time, if the mouse
 /// makes a pause this long. After [`FADED`] the mouse may have gone back to its stored colour.
 const SHOW_AGAIN: f64 = 2.5;
-const PAUSE: f64 = 0.3;
+const PAUSE: f64 = 1.0;
 const FADED: f64 = 5.0;
 /// Refused answers in a row before giving up; the colour stays noted for the next start.
 const REFUSED: u32 = 3;

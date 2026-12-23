@@ -18,7 +18,7 @@ Without a command, opens the window.
   --status [NAME]        print 1 if that profile is switched on, else 0
   --power-state NAME     show the colour of quiet, balanced, performance, game or turbo; auto to stop
   --light RRGGBB [%]     colour of a HyperX Pulsefire Haste; --light off. It shows at
-                         once and is stored when the mouse rests for a moment
+                         once and is stored when you leave it alone for 20 seconds
   --battery [--waybar]   battery levels as JSON
   --health               check that everything Clickwell needs is there
   --export FILE          save every setting to one file

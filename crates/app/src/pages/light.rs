@@ -178,8 +178,8 @@ fn way(p: &Progress, held: bool, fresh: bool) -> (String, bool) {
     let (t, on) = match p {
         _ if held => ("The mouse shows it when you let go.", true),
         Progress::Waiting | Progress::Left if fresh => ("Sending it to the mouse…", true),
-        Progress::Waiting => ("The mouse gets it as soon as it rests for a moment.", true),
-        Progress::Shown => ("On the mouse. It is saved as soon as the mouse rests for a moment.", true),
+        Progress::Waiting => ("The mouse gets it when you leave it alone for 20 seconds.", true),
+        Progress::Shown => ("On the mouse. It is saved when you leave the mouse alone for 20 seconds.", true),
         Progress::Storing => ("On the mouse. Saving…", true),
         Progress::Stored => ("Saved in the mouse.", false),
         Progress::Left => ("This colour isn't saved in the mouse yet.", false),

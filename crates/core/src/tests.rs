@@ -569,13 +569,13 @@ fn a_profiles_colour_stays_while_the_profile_is_on() {
 }
 
 #[test]
-fn a_picked_colour_shows_at_once_and_is_stored_at_the_first_short_rest() {
+fn a_picked_colour_shows_at_once_and_is_stored_when_nobody_uses_the_mouse() {
     use keep::Step::*;
     let (red, blue) = ((255, 0, 0), (0, 0, 255));
     // (time, colour) picked; seconds since the last touch over time; what is done when, in ms
     let run = |picks: &[(i32, Rgb)], still: &dyn Fn(f64) -> Option<f64>| {
         let (mut p, mut out, mut want) = (keep::Plan::default(), vec![], red);
-        for ms in (0..20_000).step_by(50) {
+        for ms in (0..60_000).step_by(50) {
             let asked = picks.iter().find(|p| p.0 == ms);
             want = asked.map_or(want, |p| p.1);
             let t = f64::from(ms) / 1000.0;
@@ -589,25 +589,30 @@ fn a_picked_colour_shows_at_once_and_is_stored_at_the_first_short_rest() {
         }
         out
     };
-    // the hand rests right after the click
-    assert_eq!(run(&[(0, red)], &|t| Some(t)), [(0, Show, red), (700, Store, red)]);
+    let stores = |out: &[(i32, keep::Step, Rgb)]| out.iter().filter(|s| s.1 == Store).copied().collect::<Vec<_>>();
+    // the hand lets go right after the click: kept visible, and stored only after a long rest
+    let out = run(&[(0, red)], &|t| Some(t + 1e-9));
+    assert_eq!(out[..2], [(0, Show, red), (2500, Show, red)]);
+    assert_eq!(stores(&out), [(20_000, Store, red)]);
     // it moves on without a pause: shown once, then nothing at all until it rests
     let out = run(&[(0, red)], &|t| Some((t - 10.0 + 1e-9).max(0.0)));
-    assert_eq!(out[0], (0, Show, red));
-    assert_eq!(out[1..], [(10_300, Show, red), (10_700, Store, red)]);
+    assert_eq!(out[..2], [(0, Show, red), (11_000, Show, red)]);
+    assert_eq!(stores(&out), [(30_000, Store, red)]);
+    // the pauses of somebody who is using the mouse never store: that would stop the pointer
+    assert_eq!(stores(&run(&[(0, red)], &|t| Some(t % 15.0))), []);
     assert_eq!(run(&[(0, red)], &|_| Some(0.0)), [(0, Show, red)]);
     // short pauses, too short to store: not forgotten by the mouse, but not sent all the time
-    let out = run(&[(0, red)], &|t| Some(t % 0.5));
-    assert!(out.len() <= 8 && out.windows(2).all(|w| w[1].0 - w[0].0 >= 2500), "{out:?}");
+    let out = run(&[(0, red)], &|t| Some(t % 1.5));
+    assert!(out.len() <= 24 && out.windows(2).all(|w| w[1].0 - w[0].0 >= 2500), "{out:?}");
     // colours being tried out: each is seen, only the last one is stored
     let picks = [(0, red), (500, blue), (2000, red), (3500, blue)];
-    let out = run(&picks, &|t| Some(t % 1.5));
+    let out = run(&picks, &|t| Some(if t < 4.0 { 0.0 } else { t - 4.0 + 1e-9 }));
     assert_eq!(out[..4], picks.map(|(ms, c)| (ms, Show, c)));
-    assert_eq!(out.iter().filter(|s| s.1 == Store).collect::<Vec<_>>(), [&(5500, Store, blue)]);
+    assert_eq!(stores(&out), [(24_000, Store, blue)]);
     // no way to know whether it moves
-    assert_eq!(run(&[(0, red)], &|_| None), [(0, Show, red), (2000, Store, red)]);
+    assert_eq!(run(&[(0, red)], &|_| None), [(0, Show, red), (20_000, Store, red)]);
     // not picked by hand, for example the power profile: waits for a rest first
-    assert_eq!(run(&[], &|t| Some((t - 3.0 + 1e-9).max(0.0))), [(3700, Store, red)]);
+    assert_eq!(run(&[], &|t| Some((t - 3.0 + 1e-9).max(0.0))), [(23_000, Store, red)]);
 }
 
 /// A HyperX as far as storing goes: a settings block of its own, which commands can replace.

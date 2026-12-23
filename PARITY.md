@@ -83,8 +83,8 @@ frames are drawn (none while nothing changes). No screen reader was used.
 - Scrolling over a slider never changes it, sideways neither.
 - The filter follows settings.json and lighting.json while it runs. Python restarts it for every change,
   which lets go of the mouse and takes it again.
-- A HyperX colour is shown once, at once, and stored by `--store-light` when the mouse has rested for
-  0.7 seconds (2 seconds when several colours are tried in a row). Python stores after every pause, also
+- A HyperX colour is shown once, at once, and stored by `--store-light` when nobody has touched the
+  mouse for 20 seconds; until then it may go back to the stored colour now and then. Python stores after every pause, also
   while the mouse moves; the pointer stands still for 0.6 to 1.4 s each time. The colour not yet stored is in
   `light-unsaved`, a file Python ignores. One left over is stored by the services, not by opening the window.
 - `--light` also writes lighting.json, and an open window follows that file.

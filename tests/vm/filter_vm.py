@@ -435,11 +435,11 @@ class Guest:
             held = tape.read_text().split()
             self.send(parts[0], (1, 0x110, 0))
             t = time.monotonic()
-            self.proc.wait(10)
+            self.proc.wait(40)
             took = time.monotonic() - t
             all_ = tape.read_text().split()
             say("     tape:", len(moving), "while moving:", " ".join(all_), f"stored {took:.1f} s after the last touch")
-            return not held and not moving and all_ == ["show:00ff00", "store:00ff00", "show:00ff00"] and took < 1.6 \
+            return not held and not moving and all_ == ["show:00ff00", "store:00ff00", "show:00ff00"] and 18 < took < 24 \
                 and not Path("/root/.config/clickwell/light-unsaved").exists()
         finally:
             for p in parts:
@@ -474,7 +474,7 @@ class Guest:
                 self.send(parts[0], (2, 0, 1))
                 time.sleep(0.01)
 
-        def stored(limit=6):
+        def stored(limit=30):
             t = time.monotonic()
             while '"stored"' not in state.read_text() and time.monotonic() - t < limit:
                 time.sleep(0.01)
@@ -495,8 +495,11 @@ class Guest:
             say(f"     shown after {first:.0f}, {second:.0f} and {third:.0f} ms, stored {rest:.2f} s after the last move "
                 f"and {alone:.2f} s after a single pick:", *all_)
             blue, green = ["show:000080", "store:000080", "show:000080"], ["show:00ff00", "store:00ff00", "show:00ff00"]
+            def once(tape):     # while it waits, a colour is shown again in every longer pause
+                return [x for i, x in enumerate(tape) if i == 0 or x != tape[i - 1]]
             return max(first, second, third) < 150 and some == ["show:ff0000", "show:000080"] \
-                and both == some + blue and all_ == both + green[:1] + green and rest < 1.6 and alone < 1.3 \
+                and once(both) == some[:1] + blue and once(all_) == some[:1] + blue + green \
+                and 18 < rest < 24 and 18 < alone < 24 \
                 and agrees == {"color": "0000ff", "brightness": 50, "effect": "solid"} \
                 and not Path("/root/.config/clickwell/light-unsaved").exists()
         finally:

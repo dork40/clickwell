@@ -2,8 +2,9 @@
 //!
 //! A click may not feel slow, so nothing waits without a reason:
 //!
-//! - A press goes through at once. Only one that comes sooner after a release than the chosen time
-//!   may be a bounce: it waits until that time is over, and counts if the button is still down then.
+//! - A press goes through at once. Only one that comes sooner after the button opened than the
+//!   chosen time, or than any finger can, is still the same click. It is dropped; if the button
+//!   then stays down for [`SAME_CLICK`], something is being dragged, and it counts after all.
 //! - A release goes through at once too. A worn switch, though, also opens for some ms in the middle
 //!   of a click, and at that moment nobody can tell that from a release. A button that was seen
 //!   doing it has its releases wait, a little longer than its own longest gap and never more than
@@ -11,8 +12,9 @@
 //! - Within [`DESKTOP_MS`] of the press a release waits for the end of that time. libinput does the
 //!   same to a mouse without the filter, but leaves virtual ones like the filter's copy alone.
 //!
-//! The first gap in the middle of a click thus still gets through, as it does without the filter
-//! (libinput learns the same way), and so do gaps longer than [`LONGEST`].
+//! The first gap in the middle of a click thus still ends it for apps, but doesn't start another.
+//! With no time chosen (the filter runs for other reasons) a press waits as long as libinput would
+//! make it wait, and counts if the button is still down then.
 
 use crate::pyjson::Map;
 use std::collections::BTreeMap;
@@ -24,6 +26,8 @@ pub const DESKTOP_MS: i64 = 25;
 const DESKTOP: f64 = DESKTOP_MS as f64 / 1000.0;
 /// The longest a release waits for a contact to close again. No finger is that quick.
 pub const LONGEST: f64 = 0.015;
+/// A press that belongs to the click before it is forgotten, unless it is held for this long.
+pub const SAME_CLICK: f64 = 0.250;
 /// Closed again for this long, the button was never let go.
 const STEADY: f64 = 0.010;
 /// Clicks without a gap after which a button counts as healthy again.
@@ -104,7 +108,10 @@ impl Debounce {
                 }
                 return None;
             }
-            let until = b.released.map_or(now, |t| t + self.time.max(DESKTOP));
+            let mut until = b.released.map_or(now, |t| t + self.time.max(DESKTOP));
+            if self.time > 0.0 && gap.is_some_and(|g| g < self.time.max(LONGEST)) {
+                until = until.max(now + SAME_CLICK);
+            }
             if now < until {
                 b.due = Some(until);
                 return None;

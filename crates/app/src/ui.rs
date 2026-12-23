@@ -318,6 +318,12 @@ impl Ui {
         s
     }
 
+    /// Accidental double clicks are stopped for the picked mouse, by itself or as one of all.
+    pub fn stops_doubles(&self) -> bool {
+        let (state, dev) = (self.state.borrow(), self.dev.borrow());
+        [dev.as_str(), ALL].iter().any(|d| int(settings::entry(&state, d).and_then(|e| e.get("debounce_ms"))) > 0)
+    }
+
     /// Change one setting of the picked mouse; None removes it. Applied after a short pause.
     pub fn set(self: &Rc<Self>, key: &str, value: Option<Value>) {
         if self.filling.get() {
@@ -671,8 +677,8 @@ impl Ui {
                 format!("Speed {:+.2}, {a}{n}", clickwell_core::pyjson::num(s.get("speed"), 0.0))
             }
             "buttons" => "Click a button on the drawing to change it".into(),
-            "clicks" if int(s.get("debounce_ms")) > 0 => format!("Debounce {} ms", int(s.get("debounce_ms"))),
-            "clicks" => "Debounce is off. Click the mouse to test it".into(),
+            "clicks" if self.stops_doubles() => "Accidental double clicks are stopped".into(),
+            "clicks" => "Click the mouse to test it".into(),
             "profiles" => {
                 let p = clickwell_core::profiles::Profiles::load(self.ctx());
                 p.manual().map_or("Normal settings".into(), |m| format!("{m} is on"))

@@ -271,7 +271,7 @@ class Guest:
         """A healthy switch, at every setting: nothing waits."""
         self.start({"*": {"debounce_ms": 1}})
         d = self.copy()
-        for ms in (1, 25):
+        for ms in (1, 12, 25):
             self.write("settings.json", {"*": {"debounce_ms": ms}})
             time.sleep(0.3)
             calm = self.feel(d, f"healthy switch, {ms} ms", [[(1, 70), (0, 90)]] * 60)
@@ -284,15 +284,27 @@ class Guest:
 
     def t_a_worn_switch_gives_one_click(self):
         """The contact also opens for 7 to 8 ms long after the press: what makes one click count as
-        two. The first time can't be told from a release; after that no click is doubled."""
-        self.start({"*": {"debounce_ms": 1}})
+        two. Not even the first of them is doubled, and no click is lost."""
+        self.start({"*": {"debounce_ms": 12}})
         d = self.copy()
         worn = [[(1, 60), (0, 7.5), (1, 50), (0, 110)], [(1, 70), (0, 100)], [(1, 1), (0, 7), (1, 60), (0, 7), (1, 1), (0, 100)]]
         first = self.feel(d, "worn switch, its first gap", worn[:1])
         rest = self.feel(d, "worn switch, 7-8 ms gaps", worn * 25)
         fast = self.feel(d, "worn switch, 15 a second", [[(1, 28), (0, 7), (1, 2), (0, 29.6)], [(1, 32), (0, 34.6)]] * 30)
-        return first[0] == 1 and rest[:2] == (0, 0) and fast[:2] == (0, 0) and max(rest[2], fast[2]) < 3 \
+        return first[:2] == (0, 0) and rest[:2] == (0, 0) and fast[:2] == (0, 0) and max(rest[2], fast[2]) < 3 \
             and max(rest[4], fast[4]) < 18
+
+    def t_the_slider_decides_which_gaps_are_one_click(self):
+        """Gaps of 20 ms with the button down again afterwards: two clicks at 12 ms, one at 30."""
+        self.start({"*": {"debounce_ms": 12}})
+        d = self.copy()
+        long = [[(1, 60), (0, 20), (1, 60), (0, 150)]] * 10
+        low = self.feel(d, "20 ms gaps, 12 ms", long)
+        self.write("settings.json", {"*": {"debounce_ms": 30}})
+        time.sleep(0.3)
+        high = self.feel(d, "20 ms gaps, 30 ms", long)
+        double = self.feel(d, "double-clicks on purpose, 30 ms", [[(1, 60), (0, 70)], [(1, 60), (0, 300)]] * 10)
+        return low[0] == 10 and high[:2] == (0, 0) and double[:2] == (0, 0)
 
     def t_a_drag_survives_a_worn_switch(self):
         self.start({"*": {"debounce_ms": 1}})

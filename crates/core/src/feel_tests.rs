@@ -255,7 +255,7 @@ fn a_worn_switch_costs_a_short_release_and_gives_no_doubles() {
         for ms in [0, 1, 12, 30] {
             let f = ours(ms, &h);
             f.say(&format!("{name}, {ms} ms"));
-            assert!(f.doubles <= desktop.doubles.max(2) && f.lost == 0, "{f:?}");
+            assert!(f.doubles <= if ms == 0 { desktop.doubles.max(2) } else { 0 } && f.lost == 0, "{f:?}");
             assert!(Feel::at(&f.release, 1.0) <= 15.001);
             assert!(Feel::at(&f.press, 0.99) < 1e-6);
         }
@@ -272,5 +272,9 @@ fn never_weaker_than_no_filter() {
         desktop.say(&format!("gaps up to {longest}, no filter"));
         f.say(&format!("gaps up to {longest}, 1 ms"));
         assert!(f.doubles <= desktop.doubles + 3, "{longest}: {} {}", f.doubles, desktop.doubles);
+        // the slider set above the switch's gaps leaves nothing
+        let f = ours(longest as i64 + 1, &h);
+        f.say(&format!("gaps up to {longest}, {} ms", longest as i64 + 1));
+        assert_eq!((f.doubles, f.lost), (0, 0), "{longest}");
     }
 }

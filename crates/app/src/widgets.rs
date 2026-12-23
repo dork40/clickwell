@@ -79,9 +79,11 @@ pub fn row(title: &str, about: &str, control: &impl IsA<gtk::Widget>) -> gtk::Bo
     r
 }
 
-/// Turning the wheel over a control scrolls the page instead of changing the value.
+/// Turning the wheel over a control scrolls the page instead of changing the value. Both
+/// directions are caught: a sideways one (two fingers, a tilting wheel, Shift) would otherwise go
+/// on to the slider and move it.
 pub fn no_wheel(w: &impl IsA<gtk::Widget>) {
-    let c = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    let c = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
     c.set_propagation_phase(gtk::PropagationPhase::Capture);
     c.connect_scroll(|c, _, dy| {
         let page = c.widget().and_then(|w| w.ancestor(gtk::ScrolledWindow::static_type()));

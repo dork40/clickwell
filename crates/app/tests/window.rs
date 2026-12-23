@@ -224,6 +224,9 @@ impl Scene {
             real: false,
         };
         let ui = window::build(app, world);
+        if std::env::var_os("CLICKWELL_UI_HAND").is_some() {
+            ui.window.maximize(); // the only way to know where it is on a Wayland display
+        }
         ui.window.present();
         wait(900).await;
         Scene { _dir: dir, ctx, host, log, ui }
@@ -272,6 +275,25 @@ impl Scene {
 /// The real pointer and keyboard of the private display: goes through X, GTK's gestures and the
 /// window's own controllers, like a hand does.
 async fn hand(cmd: &str) {
+    if let Some(script) = std::env::var_os("CLICKWELL_UI_HAND") {
+        use std::io::{BufRead, BufReader, Write};
+        use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+        type Pipes = (ChildStdin, BufReader<ChildStdout>);
+        thread_local!(static HAND: std::cell::RefCell<Option<Pipes>> = const { std::cell::RefCell::new(None) });
+        #[allow(clippy::zombie_processes)] // it ends with the test
+        HAND.with_borrow_mut(|h| {
+            let (to, from) = h.get_or_insert_with(|| {
+                let mut c = Command::new("/usr/bin/python3");
+                let c = c.arg(script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+                (c.stdin.unwrap(), BufReader::new(c.stdout.unwrap()))
+            });
+            let mut said = String::new();
+            writeln!(to, "{cmd}").unwrap();
+            from.read_line(&mut said).unwrap();
+            assert_eq!(said, "ok\n", "{cmd}");
+        });
+        return wait(30).await;
+    }
     let mut c = std::process::Command::new("xdotool").args(cmd.split(' ')).spawn().expect("xdotool is installed");
     while c.try_wait().unwrap().is_none() {
         wait(5).await;
@@ -474,11 +496,14 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     s.page("clicks").await;
     s.shot(out, "clicks").await;
     let deb = all::<gtk::Scale>(&win).remove(0);
-    r.is(texts(&win).contains("Starting…"), "a filter that hasn't answered yet is starting");
+    let stop = all::<gtk::Switch>(&win).remove(0);
+    r.is(stop.is_active() && deb.value() == 12.0, "a saved time shows as switched on");
+    r.is(texts(&win).contains("Turning on…"), "a filter that hasn't answered yet is starting");
     let board = Board::new(&s.ctx);
     let mut m = status::Mouse {
         name: "HyperX".into(),
         held: true,
+        debounce_ms: 12,
         clicks: 100,
         passed: 98,
         stopped: 2,
@@ -487,40 +512,54 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     let show = |m: &status::Mouse| board.show(&Status { mice: vec![m.clone()], error: None });
     show(&m);
     wait(600).await;
-    r.is(texts(&win).contains("Working. 2 bounces stopped in 100 clicks"), "the running filter's numbers are shown");
+    let t = texts(&win);
+    r.is(
+        t.contains("2\nextra clicks blocked\nOn and watching your mouse. 100 clicks"),
+        "the filter's numbers are shown",
+    );
     (m.clicks, m.passed, m.stopped, m.last_gap_ms) = (108, 105, 3, Some(4.0));
     show(&m);
     wait(400).await;
     r.is(
-        texts(&win).contains("From the switch 8   Passed on 7   Bounces stopped 1"),
-        "the click test compares the switch with what was passed on",
+        texts(&win).contains("From the mouse 8   Passed on 7   Blocked 1"),
+        "the click test compares the mouse with what was passed on",
     );
     s.shot(out, "clicks-working").await;
     s.host.take();
     go(&deb, 0.5).await;
     hand("mousedown 1").await;
-    for ms in [30.0, 0.0, 60.0] {
+    for ms in [30.0, 5.0, 60.0] {
         deb.set_value(ms);
         wait(400).await;
     }
     let touched = |c: Vec<Vec<String>>| c.iter().any(|c| c[0] == "systemctl");
-    r.is(texts(&win).contains("when you let go") && !touched(s.host.take()), "no service is touched while dragging");
+    r.is(!touched(s.host.take()), "no service is touched while dragging");
     hand("mouseup 1").await;
     wait(500).await;
     r.is(s.stored()["*"]["debounce_ms"] == 60 && !touched(s.host.take()), "a running filter isn't restarted either");
     drop(board);
-    deb.set_value(0.0);
+    stop.set_active(false);
     wait(700).await;
-    r.is(s.stored()["*"]["debounce_ms"] == 0 && touched(s.host.take()), "debounce can be switched off");
-    r.is(texts(&win).contains("Off. Desktops remove"), "and is said to be off");
+    r.is(s.stored()["*"]["debounce_ms"] == 0 && touched(s.host.take()), "it can be switched off");
+    let t = texts(&win);
+    r.is(t.contains("Off. Turn it on") && !t.contains("blocked") && !deb.is_mapped(), "and is said to be off");
+    s.shot(out, "clicks-off").await;
     s.host.reply("systemctl --user is-active clickwell-rs-filter.service", "failed\n");
-    deb.set_value(20.0);
+    stop.set_active(true);
     wait(4500).await;
     r.is(texts(&win).contains("Not working: it stopped with an error"), "a filter that can't start is reported");
+    r.is(s.stored()["*"]["debounce_ms"] == 60, "switched on again it has the time from before");
     s.shot(out, "clicks-failed").await;
-    deb.set_value(0.0);
+    s.ui.pick_mouse("office-mouse");
+    wait(300).await;
+    r.is(!stop.is_active() && texts(&win).contains("on for all mice"), "one mouse says what it gets from all mice");
+    s.ui.pick_mouse("*");
+    wait(300).await;
+    r.is(stop.is_active(), "and all mice still have it on");
+    stop.set_active(false);
+    wait(300).await;
 
-    let dbl = all::<gtk::Scale>(&win).remove(1);
+    let dbl = all::<gtk::Scale>(&win).remove(0);
     let t = texts(&win);
     r.is(dbl.value() == 400.0, "the double-click time is the one apps really use, not what a file says");
     r.is(
@@ -633,38 +672,91 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     r.is(s.stored()["*"]["speed"] == -0.75, "a change made just before closing is kept");
 }
 
-/// The debounce and colour sliders worked with a real pointer, wheel and keys.
+/// The switch and the sliders worked with a real pointer, wheel and keys.
 async fn by_hand(app: &adw::Application, r: &Report, out: &Path) {
     let s = Scene::open(app, Kind::Haste).await;
     let win = s.ui.window.clone();
     s.page("clicks").await;
+    println!("window: {}x{}, {:?}", win.width(), win.height(), win.surface_transform());
     let deb = all::<gtk::Scale>(&win).remove(0);
-    deb.set_value(12.0);
+    let stop = all::<gtk::Switch>(&win).remove(0);
     let ms = |s: &Scene| s.stored()["*"]["debounce_ms"].as_i64().unwrap_or(-1);
     let started =
         |s: &Scene| s.host.take().iter().any(|c| c.join(" ").contains("restart clickwell-rs-filter.service"));
     let page = deb.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>().unwrap();
+
+    go(&stop, 0.5).await;
+    hand("click 1").await;
+    wait(600).await;
+    r.is(!stop.is_active() && ms(&s) == 0 && !deb.is_mapped(), "a click on the switch turns it off");
     s.host.take();
-    let moves = [("dragged right", 0.15, 0.9), ("dragged to zero", 0.9, 0.0), ("dragged from zero", 0.02, 0.6)];
+    hand("click 1").await;
+    let t = std::time::Instant::now();
+    while !started(&s) && t.elapsed().as_secs() < 3 {
+        wait(20).await;
+    }
+    let board = Board::new(&s.ctx); // what the service does
+    let m = status::Mouse { held: true, debounce_ms: 12, clicks: 1, passed: 1, ..Default::default() };
+    board.show(&Status { mice: vec![m], error: None });
+    while !texts(&win).contains("On and watching your mouse. 1 click so far") && t.elapsed().as_secs() < 3 {
+        wait(20).await;
+    }
+    let took = t.elapsed().as_millis();
+    r.is(ms(&s) == 12 && took < 1500, &format!("another click turns it on, and {took} ms later it is seen working"));
+    drop(board);
+
+    s.host.take();
+    let moves = [("dragged right", 0.09, 0.9), ("dragged to the end", 0.9, 0.0), ("dragged from the end", 0.02, 0.6)];
     for (what, from, to) in moves.into_iter().chain([("clicked on its track", 0.3, 0.3)]) {
         drag(&deb, from, to).await;
         wait(600).await;
         let (v, now, on) = (deb.value().round() as i64, ms(&s), started(&s));
-        let ok = v == now && (now - (to * 80.0) as i64).abs() < 4 && on; // at zero too: remapped buttons need it
-        r.is(ok, &format!("debounce {what}: slider {v}, saved {now}, service started {on}"));
+        let ok = v == now && (now - (5.0 + to * 75.0) as i64).abs() < 4 && now >= 5 && on;
+        r.is(ok, &format!("time {what}: slider {v}, saved {now}, service started {on}"));
     }
+    r.is(stop.is_active(), "the slider can't switch it off");
     s.shot(out, "by-hand").await;
     hand("key Right").await;
     hand("key Right").await;
     wait(600).await;
-    r.is(deb.value().round() as i64 == ms(&s) && started(&s), &format!("debounce with the arrow keys: {}", ms(&s)));
-    let before = ms(&s);
+    r.is(deb.value().round() as i64 == ms(&s) && started(&s), &format!("time with the arrow keys: {}", ms(&s)));
+    let before = (ms(&s), deb.value());
     go(&deb, 0.5).await;
     hand("click --repeat 3 5").await;
     wait(500).await;
-    r.is(ms(&s) == before && page.vadjustment().value() > 0.0, "the wheel scrolls the page and changes nothing");
+    let scrolled = page.vadjustment().value() > 0.0;
+    r.is((ms(&s), deb.value()) == before && scrolled, "the wheel scrolls the page and changes nothing");
+    for (what, button) in [("left", 6), ("right", 7), ("up", 4)] {
+        page.vadjustment().set_value(0.0);
+        wait(100).await;
+        go(&deb, 0.5).await;
+        hand(&format!("click --repeat 5 {button}")).await;
+        wait(400).await;
+        r.is((ms(&s), deb.value()) == before, &format!("scrolling {what} over it changes nothing: {}", deb.value()));
+    }
     page.vadjustment().set_value(0.0);
     wait(200).await;
+
+    // nothing else moves it during a drag: looking for mice again, another device showing up
+    go(&deb, 0.3).await;
+    hand("mousedown 1").await;
+    go(&deb, 0.7).await;
+    s.ui.look();
+    wait(400).await;
+    if std::env::var_os("CLICKWELL_UI_HAND").is_some() {
+        hand("plug").await;
+        wait(300).await;
+        hand("unplug").await;
+    }
+    s.ui.tell(clickwell_app::ui::News::Settings);
+    wait(300).await;
+    let middle = deb.value();
+    go(&deb, 0.8).await;
+    hand("mouseup 1").await;
+    wait(600).await;
+    let ok = (middle - 57.5).abs() < 4.0 && (deb.value() - 65.0).abs() < 4.0 && ms(&s) == deb.value().round() as i64;
+    r.is(ok, &format!("a drag goes on through all that: {middle}, then {}", deb.value()));
+
     s.host.take();
     // a release that got lost must not keep the filter from starting
     s.ui.pressed.set(Some(std::time::Instant::now()));
@@ -674,7 +766,7 @@ async fn by_hand(app: &adw::Application, r: &Report, out: &Path) {
     r.is(ms(&s) == 33 && started(&s), "a lost button release holds nothing up");
     let no = Output { code: 1, err: "Unit is broken".into(), ..Default::default() };
     s.host.replies.lock().unwrap().insert("systemctl --user restart clickwell-rs-filter.service".into(), no);
-    drag(&deb, 0.4, 0.75).await;
+    drag(&deb, 0.37, 0.75).await;
     wait(600).await;
     let shown = texts(&win).contains("Unit is broken");
     r.is(
@@ -875,6 +967,12 @@ fn main() {
         return;
     };
     std::fs::create_dir_all(&out).unwrap();
+    // GTK would go on running after a panic in one of its callbacks
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        usual(p);
+        std::process::exit(101);
+    }));
     let app = adw::Application::builder()
         .application_id("io.github.dork40.ClickwellTest")
         .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -886,6 +984,11 @@ fn main() {
         let (app, hold, out, f) = (app.clone(), app.hold(), out.clone(), f.clone());
         glib::spawn_future_local(async move {
             let r = Report(Cell::new(0));
+            if std::env::var_os("CLICKWELL_UI_HAND").is_some() {
+                by_hand(&app, &r, &out).await;
+                println!("{} failed", r.0.get());
+                std::process::exit(i32::from(r.0.get() != 0));
+            }
             drawing(&app, &r).await;
             if std::env::var_os("CLICKWELL_UI_DRAWING").is_some() {
                 std::process::exit(0);

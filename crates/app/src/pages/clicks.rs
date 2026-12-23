@@ -1,10 +1,9 @@
-//! Click test, debounce, double-click time and click-lock.
+//! The switch against accidental double clicks, click test, double-click time and click-lock.
 
 use crate::ui::{News, Ui};
 use crate::widgets::*;
 use adw::prelude::*;
 use clickwell_core::dblclick::{self, InUse};
-use clickwell_core::debounce::DESKTOP_MS;
 use clickwell_core::pyjson::int;
 use clickwell_core::status::{self, Mouse, Status};
 use gtk::glib;
@@ -54,45 +53,69 @@ fn sum(s: &Status) -> Mouse {
     all
 }
 
-/// The line under the debounce slider: is it working? True if something is wrong.
-fn working(ms: i64, waiting: bool, running: Option<&Status>, why_not: Option<&str>) -> (String, bool) {
-    if waiting {
-        return ("Takes effect when you let go of the slider.".into(), false);
+/// How long the switch at the top starts with, and what its slider offers. Never 0: off is what
+/// the switch is for.
+const USUAL_MS: f64 = 12.0;
+const RANGE: (f64, f64, f64) = (5.0, 80.0, 1.0);
+
+/// Whether accidental double clicks are being stopped, in words.
+#[derive(Debug, PartialEq, Default)]
+struct Report {
+    /// Extra clicks blocked, once it works.
+    blocked: Option<u64>,
+    text: String,
+    /// Something is wrong.
+    bad: bool,
+}
+
+fn say(text: &str) -> Report {
+    Report { text: text.into(), ..Report::default() }
+}
+
+/// `on`: the switch. `waiting`: the filter doesn't have the newest settings yet.
+fn report(on: bool, waiting: bool, running: Option<&Status>, why_not: Option<&str>) -> Report {
+    let wrong = |w: &str| Report { bad: true, ..say(&format!("Not working: {w}")) };
+    if !on {
+        return say("Off. Turn it on if one press sometimes counts as two clicks.");
     }
     let Some(s) = running else {
         return match why_not {
-            _ if ms == 0 => {
-                (format!("Off. Desktops remove bounces shorter than about {DESKTOP_MS} ms by themselves."), false)
-            }
-            Some(w) => (format!("Not working: {w}."), true),
-            None => ("Starting…".into(), false),
+            Some(w) if !waiting => wrong(&format!("{w}.")),
+            _ => say("Turning on…"),
         };
     };
     if let Some(e) = &s.error {
-        return (format!("Not working: {e}. The health check in the menu may fix it."), true);
+        return wrong(&format!("{e}. The health check in the menu may fix it."));
     }
-    if s.mice.is_empty() {
+    let mine: Vec<Mouse> = s.mice.iter().filter(|m| m.debounce_ms > 0).cloned().collect();
+    if mine.is_empty() {
         return match why_not {
-            Some(_) => ("Not working: no mouse it can read. The health check in the menu may fix it.".into(), true),
-            None => ("Starting…".into(), false),
+            Some(_) if !waiting => wrong("no mouse it can read. The health check in the menu may fix it."),
+            _ => say("Turning on…"),
         };
     }
-    if s.mice.iter().any(|m| !m.held) {
-        return ("Starting… waiting until no button is held.".into(), false);
+    if mine.iter().any(|m| !m.held) {
+        return say("Turning on… It starts once no mouse button is held.");
     }
-    if ms == 0 {
-        return ("Off. The click filter runs for other settings.".into(), false);
-    }
-    let all = sum(s);
-    let n = plural(all.stopped, "bounce");
-    let gap = all.last_gap_ms.map(|g| format!(", the last after {g:.0} ms")).unwrap_or_default();
-    let fine = if all.stopped == 0 { " A healthy switch gives none." } else { "" };
-    let wait = if all.hold_ms > 0.0 {
-        format!(" This switch also opens in the middle of a click, so letting go counts {:.0} ms later.", all.hold_ms)
+    let all = sum(&Status { mice: mine, error: None });
+    let count = match (all.clicks, all.stopped) {
+        (0, _) => "Click a few times and watch it count.".into(),
+        (n, 0) => format!("{} so far, none of them double.", plural(n, "click")),
+        (n, _) => {
+            let gap = all.last_gap_ms.map(|g| format!(" The last came after only {g:.0} ms.")).unwrap_or_default();
+            format!("{} so far.{gap}", plural(n, "click"))
+        }
+    };
+    let hold = if all.hold_ms > 0.0 {
+        format!(
+            " This button also lets go for a moment while you hold it, so releases count {:.0} ms later.",
+            all.hold_ms
+        )
     } else {
         String::new()
     };
-    (format!("Working. {n} stopped in {}{gap}.{fine}{wait}", plural(all.clicks, "click")), false)
+    let text = format!("On and watching your mouse. {count}{hold}");
+    Report { blocked: Some(all.stopped), text, bad: false }
 }
 
 type Watcher = Rc<dyn Fn()>;
@@ -240,7 +263,7 @@ fn pad(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
         n.start.set(Some(from));
         let (raw, passed, stopped) = (numbers.0 - from.0, numbers.1 - from.1, numbers.2.saturating_sub(from.2));
         versus.set_visible(true);
-        versus.set_label(&format!("From the switch {raw}   Passed on {passed}   Bounces stopped {stopped}"));
+        versus.set_label(&format!("From the mouse {raw}   Passed on {passed}   Blocked {stopped}"));
     });
     let hit = Rc::new(move || {
         match counter.borrow_mut().click(Instant::now()) {
@@ -429,30 +452,85 @@ fn double_click(ui: &Rc<Ui>) -> gtk::Box {
     sec
 }
 
-fn times(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
-    let sec = section("Fixing clicks", "", None);
-    let show = |v: f64| if v < 1.0 { "Off".into() } else { format!("{v:.0} ms") };
-    let about = "A press sooner than this after a release isn't a new click. Raise it if one click counts as \
-                 two. Clicks aren't slowed down, but above about 30 ms very fast ones get lost.";
-    let deb = Slider::new("Debounce", about, (0.0, 80.0, 1.0), show);
-    let me = ui.clone();
-    deb.changed(move |v| me.set("debounce_ms", Some((v.round() as i64).into())));
-    let state = label("", &["cw-dim", "cw-small"]);
-    deb.row.append(&state);
-    sec.append(&deb.row);
-    let (n, me, scale) = (numbers.clone(), ui.clone(), deb.scale.clone());
-    numbers.watch(move || {
-        let waiting = me.filter_changed.get();
-        let (t, bad) =
-            working(scale.value().round() as i64, waiting, n.now.borrow().as_ref(), n.why_not.borrow().as_deref());
-        if state.label() != t {
-            state.set_label(&t);
-        }
-        state.set_css_classes(if bad { &["cw-warn", "cw-small"] } else { &["cw-dim", "cw-small"] });
-    });
-    let n = numbers.clone();
-    deb.changed(move |_| n.tell());
+/// The switch at the top: one press is one click.
+fn stopper(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
+    let on = gtk::Switch::new();
+    name(&on, "Stop accidental double clicks");
+    let about = "For a mouse that clicks twice when you press once. Double-clicking on purpose still works.";
+    let sec = section("Stop accidental double clicks", about, Some(on.upcast_ref()));
+    let blocked = label("", &["cw-big"]);
+    let what = label("", &["cw-dim"]);
+    what.set_wrap(false);
+    what.set_valign(gtk::Align::Baseline);
+    let count = line(10);
+    blocked.set_valign(gtk::Align::Baseline);
+    count.append(&blocked);
+    count.append(&what);
+    count.set_visible(false);
+    let state = label("", &["cw-small"]);
+    let card = column(2);
+    card.add_css_class("cw-block");
+    card.append(&count);
+    card.append(&state);
+    sec.append(&card);
 
+    let about =
+        "Raise it if extra clicks still get through. Too high, and fast double-clicks on purpose are blocked too.";
+    let time = Slider::new("Presses this close together are one click", about, RANGE, |v| format!("{v:.0} ms"));
+    time.set(USUAL_MS);
+    time.row.set_visible(false);
+    time.row.remove_css_class("cw-row");
+    time.row.set_margin_top(14);
+    sec.append(&time.row);
+
+    let (n, me, sw) = (numbers.clone(), ui.clone(), on.clone());
+    numbers.watch(move || {
+        let mut r =
+            report(sw.is_active(), me.filter_changed.get(), n.now.borrow().as_ref(), n.why_not.borrow().as_deref());
+        if !sw.is_active() && me.stops_doubles() {
+            r = say("On for this mouse too, because it is on for all mice.");
+        }
+        count.set_visible(r.blocked.is_some());
+        if let Some(b) = r.blocked {
+            blocked.set_label(&b.to_string());
+            what.set_label(if b == 1 { "extra click blocked" } else { "extra clicks blocked" });
+        }
+        if state.label() != r.text {
+            state.set_label(&r.text);
+        }
+        if r.bad != state.has_css_class("cw-warn") {
+            state.set_css_classes(if r.bad { &["cw-warn", "cw-small"] } else { &["cw-small"] });
+        }
+    });
+    let push = {
+        let (ui, on, time, n) = (ui.clone(), on.clone(), time.clone(), numbers.clone());
+        Rc::new(move || {
+            time.row.set_visible(on.is_active());
+            let ms = if on.is_active() { time.scale.value().round() as i64 } else { 0 };
+            ui.set("debounce_ms", Some(ms.into()));
+            n.tell();
+        })
+    };
+    let p = push.clone();
+    on.connect_active_notify(move |_| p());
+    time.changed(move |_| push());
+    let n = numbers.clone();
+    ui.on_news(move |ui, news| {
+        if news == News::Settings {
+            let ms = int(ui.current().get("debounce_ms"));
+            if ms > 0 {
+                time.set(ms as f64);
+            }
+            on.set_active(ms > 0);
+            time.row.set_visible(ms > 0);
+            n.tell();
+        }
+    });
+    sec
+}
+
+fn times(ui: &Rc<Ui>) -> gtk::Box {
+    let sec = section("Double-click and drag", "", None);
     sec.append(&double_click(ui));
 
     let lock = gtk::Switch::new();
@@ -476,7 +554,6 @@ fn times(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
     ui.on_news(move |ui, n| {
         if n == News::Settings {
             let s = ui.current();
-            deb.set(int(s.get("debounce_ms")) as f64);
             let ms = int(s.get("click_lock_ms"));
             if ms > 0 {
                 hold.set(ms as f64);
@@ -490,7 +567,7 @@ fn times(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
 
 pub fn build(ui: &Rc<Ui>) -> gtk::Widget {
     let numbers = Numbers::default();
-    let p = page(&[pad(ui, &numbers).upcast_ref(), times(ui, &numbers).upcast_ref()]);
+    let p = page(&[stopper(ui, &numbers).upcast_ref(), pad(ui, &numbers).upcast_ref(), times(ui).upcast_ref()]);
     numbers.follow(ui);
     p.upcast()
 }
@@ -513,21 +590,36 @@ mod tests {
 
     #[test]
     fn the_state_of_the_filter_is_said_plainly() {
-        let m = Mouse { held: true, clicks: 40, passed: 38, stopped: 2, last_gap_ms: Some(4.2), ..Mouse::default() };
-        let on = Status { mice: vec![m.clone()], error: None };
-        let t = |ms, w, s: Option<&Status>, y| working(ms, w, s, y);
-        assert_eq!(t(12, false, Some(&on), None).0, "Working. 2 bounces stopped in 40 clicks, the last after 4 ms.");
-        let worn = Status { mice: vec![Mouse { hold_ms: 13.0, ..m.clone() }], error: None };
-        assert!(t(12, false, Some(&worn), None).0.ends_with("letting go counts 13 ms later."));
-        assert!(t(12, true, Some(&on), None).0.contains("let go"));
-        assert!(t(0, false, None, None).0.starts_with("Off."));
-        assert_eq!(t(12, false, None, None), ("Starting…".into(), false));
-        assert_eq!(t(12, false, None, Some("no")), ("Not working: no.".into(), true));
-        let wait = Status { mice: vec![Mouse { held: false, ..m }], error: None };
-        assert!(t(12, false, Some(&wait), None).0.starts_with("Starting"));
-        let bad = Status { mice: vec![], error: Some("denied".into()) };
-        assert!(t(12, false, Some(&bad), None).1);
-        assert!(t(12, false, Some(&Status::default()), Some("x")).1);
+        let m = Mouse {
+            held: true,
+            debounce_ms: 12,
+            clicks: 40,
+            passed: 38,
+            stopped: 2,
+            last_gap_ms: Some(4.2),
+            ..Mouse::default()
+        };
+        let with = |m: Mouse| Status { mice: vec![m], error: None };
+        let good = with(m.clone());
+        let r = report(true, false, Some(&good), None);
+        assert_eq!((r.blocked, r.bad), (Some(2), false));
+        assert_eq!(r.text, "On and watching your mouse. 40 clicks so far. The last came after only 4 ms.");
+        let text = |s: &Status| report(true, false, Some(s), None).text;
+        assert!(text(&with(Mouse { hold_ms: 13.0, ..m.clone() })).ends_with("releases count 13 ms later."));
+        assert!(text(&with(Mouse { stopped: 0, ..m.clone() })).ends_with("40 clicks so far, none of them double."));
+        assert!(text(&with(Mouse { clicks: 0, stopped: 0, ..m.clone() })).contains("Click a few times"));
+        // switched off is off, whatever the filter still says
+        assert!(report(false, false, Some(&good), Some("no")).text.starts_with("Off."));
+        assert_eq!(report(false, false, Some(&good), None).blocked, None);
+        // the filter runs for a remapped button and hasn't heard of the switch yet
+        assert_eq!(text(&with(Mouse { debounce_ms: 0, ..m.clone() })), "Turning on…");
+        assert!(text(&with(Mouse { held: false, ..m })).starts_with("Turning on…"));
+        assert_eq!(report(true, false, None, None), say("Turning on…"));
+        assert_eq!(report(true, true, None, Some("old")), say("Turning on…"));
+        let r = report(true, false, None, Some("no"));
+        assert_eq!((r.text.as_str(), r.bad), ("Not working: no.", true));
+        assert!(report(true, false, Some(&Status { mice: vec![], error: Some("denied".into()) }), None).bad);
+        assert!(report(true, false, Some(&Status::default()), Some("x")).bad);
     }
 
     #[test]

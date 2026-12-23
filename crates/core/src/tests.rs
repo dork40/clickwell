@@ -92,12 +92,13 @@ fn a_normal_click_passes_at_once() {
 
 #[test]
 fn a_button_that_opens_in_the_middle_of_a_click_learns_to_wait() {
-    // the first gap can't be told from a release; the next ones are known
+    // the first gap can't be told from a release, but what follows isn't a new click; the next
+    // gaps are known
     let worn = [(0, 1), (60, 0), (68, 1), (120, 0), (300, 1), (360, 0), (367, 1), (420, 0), (600, 1), (650, 0)];
     let (out, l) = clicks(1, &worn);
-    assert_eq!(out, [(0, 1), (60, 0), (85, 1), (133, 0), (300, 1), (433, 0), (600, 1), (663, 0)]);
+    assert_eq!(out, [(0, 1), (60, 0), (300, 1), (433, 0), (600, 1), (663, 0)]);
     assert!((l.hold() - 0.013).abs() < 1e-9 && (l.last_gap().unwrap() - 0.007).abs() < 1e-9);
-    assert_eq!((l.clicks, l.passed, l.stopped()), (5, 4, 1));
+    assert_eq!((l.clicks, l.passed, l.stopped()), (5, 3, 2));
     // another button of the same mouse doesn't wait
     let mut l = l;
     feed(&mut l, (1, SIDE, 1), 2.0);
@@ -126,10 +127,30 @@ fn a_release_never_waits_longer_than_15_ms() {
 fn the_chosen_time_only_judges_a_new_press() {
     let fast = [(0, 1), (40, 0), (73, 1), (107, 0), (140, 1), (180, 0)]; // 15 a second
     assert_eq!(clicks(30, &fast).0, fast);
-    // 33 ms apart is a bounce at 80 ms, unless the button stays down until those are over
+    // at 80 ms all of these are one click, and so is one 50 ms later, however long it is
     let (out, l) = clicks(80, &fast);
-    assert_eq!((out, l.stopped()), (vec![(0, 1), (40, 0), (140, 1), (180, 0)], 1));
-    assert_eq!(clicks(80, &[(0, 1), (40, 0), (90, 1), (200, 0)]).0, [(0, 1), (40, 0), (120, 1), (200, 0)]);
+    assert_eq!((out, l.stopped()), (vec![(0, 1), (40, 0)], 2));
+    assert_eq!(clicks(80, &[(0, 1), (40, 0), (90, 1), (200, 0)]).0, [(0, 1), (40, 0)]);
+    // unless the button stays down: then something is being dragged
+    assert_eq!(clicks(80, &[(0, 1), (40, 0), (90, 1), (700, 0)]).0, [(0, 1), (40, 0), (340, 1), (700, 0)]);
+}
+
+/// The switch in the window. One click never counts as two, not even the first time a switch
+/// opens in the middle of one, and two clicks on purpose always count.
+#[test]
+fn switched_on_one_click_is_one_click() {
+    for gap in [2, 7, 14] {
+        let worn = [(0, 1), (60, 0), (60 + gap, 1), (130, 0)];
+        assert_eq!(clicks(12, &worn).0, [(0, 1), (60, 0)], "{gap}");
+    }
+    // the slider counts: 20 ms gets past 12, not past 30
+    let long = [(0, 1), (60, 0), (80, 1), (150, 0)];
+    assert_eq!(clicks(12, &long).0.len(), 4);
+    assert_eq!(clicks(30, &long).0, [(0, 1), (60, 0)]);
+    let double = [(0, 1), (50, 0), (90, 1), (140, 0)];
+    assert_eq!(clicks(12, &double).0, double);
+    // without the switch, for example only for remapped buttons: as the desktop does it
+    assert_eq!(clicks(0, &[(0, 1), (60, 0), (67, 1), (130, 0)]).0.len(), 4);
 }
 
 /// Without this a debounce of 5 ms would be worse than none: libinput's own 25 ms don't apply to
@@ -141,7 +162,7 @@ fn never_weaker_than_the_desktops_own_debounce() {
         assert_eq!(out, [(0, 1), (100, 0)], "{ms}");
         assert_eq!(l.stopped(), 2);
     }
-    // a real press that soon is only late, not lost
+    // 18 ms apart and held: longer than the chosen time, so only late, not lost
     assert_eq!(clicks(5, &[(0, 1), (100, 0), (118, 1), (200, 0)]).0, [(0, 1), (100, 0), (125, 1), (200, 0)]);
 }
 

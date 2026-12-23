@@ -8,6 +8,8 @@ Mouse settings for Linux: speed, acceleration, scrolling, buttons, click debounc
 (RGB, DPI, polling rate, button mapping) on mice supported by libratbag or OpenRGB.
 
 ![license](https://img.shields.io/badge/license-MIT-blue) ![gtk](https://img.shields.io/badge/GTK-4-informational)
+![current version: Python](https://img.shields.io/badge/current_version-Python-3776ab?logo=python&logoColor=white)
+[![Rust rewrite: preview](https://img.shields.io/badge/Rust_rewrite-preview-b7410e?logo=rust&logoColor=white)](https://github.com/dork40/clickwell/tree/rust)
 
 <img src="docs/screenshot.png" width="460">
 
@@ -16,6 +18,45 @@ Mouse settings for Linux: speed, acceleration, scrolling, buttons, click debounc
 ```sh
 git clone https://github.com/dork40/clickwell && cd clickwell && ./install.sh
 ```
+
+## The Rust rewrite (preview)
+
+<img src="docs/rust-preview.png" width="640" alt="The new window: a drawing of the mouse glowing orange, next to the colour, brightness and effect settings">
+
+I'm rewriting Clickwell in Rust, with a new window. It's on the
+[`rust` branch](https://github.com/dork40/clickwell/tree/rust) and in
+[pull request #1](https://github.com/dork40/clickwell/pull/1).
+
+**It isn't released yet.** Clickwell 1.2.0, which the command above installs, is still the Python version.
+
+| | Python | Rust |
+|---|---|---|
+| Window visible | 496 ms | 227 ms |
+| Window memory | 53 MB | 38 MB |
+| Click filter memory | 24 MB | 2.7 MB |
+| Background service memory | 14.7 MB | 2.1 MB |
+
+<sub>Measured on 22 December 2026 with the first preview. Window: median of 6 starts on a virtual
+display with software drawing. Click filter: one run in a virtual machine.</sub>
+
+The click filter works better too. It catches a worn switch that lets go in the middle of a click, and it
+picks up a mouse you plug in later. The Python one misses both.
+
+What isn't finished:
+
+- The only real mouse it has run with is the HyperX Pulsefire Haste, on Hyprland. The other mice and
+  desktops are tested against stand-ins.
+- The Flatpak hasn't been built, and nobody has tried it with a screen reader.
+
+It installs next to the normal Clickwell as `clickwell-rs` and uses the same settings. You need Rust 1.93,
+GTK 4.14 and libadwaita 1.5 (Ubuntu 24.04 or newer):
+
+```sh
+git clone -b rust https://github.com/dork40/clickwell clickwell-rs && cd clickwell-rs
+packaging/rust/install.sh               # remove it again with --uninstall
+```
+
+[PARITY.md](https://github.com/dork40/clickwell/blob/rust/PARITY.md) lists every feature and its test.
 
 ## What it does
 

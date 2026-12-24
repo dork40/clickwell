@@ -1,0 +1,133 @@
+{
+ "config": [
+  [
+   {},
+   {
+    "enabled": false,
+    "colors": {
+     "quiet": "2ec27e",
+     "balanced": "3584e4",
+     "performance": "ff7800",
+     "game": "c061cb",
+     "turbo": "e01b24"
+    }
+   }
+  ],
+  [
+   {
+    "power": {}
+   },
+   {
+    "enabled": false,
+    "colors": {
+     "quiet": "2ec27e",
+     "balanced": "3584e4",
+     "performance": "ff7800",
+     "game": "c061cb",
+     "turbo": "e01b24"
+    }
+   }
+  ],
+  [
+   {
+    "power": {
+     "enabled": true,
+     "colors": {
+      "quiet": "00ff00",
+      "game": "#aabbcc"
+     }
+    }
+   },
+   {
+    "enabled": true,
+    "colors": {
+     "quiet": "00ff00",
+     "balanced": "3584e4",
+     "performance": "ff7800",
+     "game": "#aabbcc",
+     "turbo": "e01b24"
+    }
+   }
+  ],
+  [
+   {
+    "power": {
+     "enabled": 0,
+     "colors": null
+    }
+   },
+   {
+    "enabled": false,
+    "colors": {
+     "quiet": "2ec27e",
+     "balanced": "3584e4",
+     "performance": "ff7800",
+     "game": "c061cb",
+     "turbo": "e01b24"
+    }
+   }
+  ]
+ ],
+ "profiles": {
+  "low-power": "quiet",
+  "cool": "quiet",
+  "quiet": "quiet",
+  "balanced": "balanced",
+  "balanced-performance": "balanced",
+  "performance": "performance",
+  "max-power": "performance",
+  "custom": null
+ },
+ "push": [
+  [
+   "turbo",
+   0,
+   "",
+   "turbo\n"
+  ],
+  [
+   "auto",
+   0,
+   "",
+   null
+  ],
+  [
+   "nonsense",
+   2,
+   "unknown state 'nonsense'; use one of: quiet, balanced, performance, game, turbo, auto\n",
+   null
+  ],
+  [
+   "game",
+   0,
+   "",
+   "game\n"
+  ],
+  [
+   "off",
+   0,
+   "",
+   null
+  ],
+  [
+   "quiet",
+   0,
+   "",
+   "quiet\n"
+  ]
+ ],
+ "states": [
+  "quiet",
+  "balanced",
+  "performance",
+  "game",
+  "turbo"
+ ],
+ "labels": {
+  "quiet": "Quiet",
+  "balanced": "Balanced",
+  "performance": "Performance",
+  "game": "Game mode",
+  "turbo": "Turbo"
+ }
+}

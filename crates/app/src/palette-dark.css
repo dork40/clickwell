@@ -1,0 +1,28 @@
+@define-color cw_bg #0e1b20;
+@define-color cw_stage #0a1519;
+@define-color cw_surface #16282f;
+@define-color cw_hover #1d333b;
+@define-color cw_line rgba(236, 230, 216, 0.10);
+@define-color cw_trough #26404a;
+@define-color cw_text #ece6d8;
+@define-color cw_dim #9fb2b3;
+@define-color cw_accent #f0a66b;
+@define-color cw_accent_text #f0a66b;
+@define-color cw_warn #ffb4a0;
+
+/* libadwaita's own parts (switches, dialogs, suggested buttons) in the same colours */
+.cw-window, .cw-window dialog, .cw-window popover {
+  --accent-bg-color: #f0a66b;
+  --accent-fg-color: #22130a;
+  --accent-color: #f0a66b;
+  --window-bg-color: #0e1b20;
+  --window-fg-color: #ece6d8;
+  --view-bg-color: #0e1b20;
+  --view-fg-color: #ece6d8;
+  --card-bg-color: #16282f;
+  --card-fg-color: #ece6d8;
+  --dialog-bg-color: #12232a;
+  --dialog-fg-color: #ece6d8;
+  --popover-bg-color: #16282f;
+  --popover-fg-color: #ece6d8;
+}

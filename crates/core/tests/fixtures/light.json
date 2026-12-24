@@ -1,0 +1,505 @@
+{
+ "lights": [
+  {
+   "in": {},
+   "loaded": "{\"color\": \"ffffff\", \"brightness\": 100, \"effect\": \"solid\", \"soft_effect\": \"none\", \"soft_period\": 4}",
+   "wanted": false,
+   "static": [
+    255,
+    255,
+    255
+   ],
+   "frames": [
+    [
+     0,
+     [
+      13,
+      13,
+      13
+     ]
+    ],
+    [
+     0.4,
+     [
+      36,
+      36,
+      36
+     ]
+    ],
+    [
+     1.3,
+     [
+      189,
+      189,
+      189
+     ]
+    ],
+    [
+     2,
+     [
+      255,
+      255,
+      255
+     ]
+    ],
+    [
+     3.7,
+     [
+      26,
+      26,
+      26
+     ]
+    ],
+    [
+     6.1,
+     [
+      254,
+      254,
+      254
+     ]
+    ],
+    [
+     11.9,
+     [
+      14,
+      14,
+      14
+     ]
+    ]
+   ]
+  },
+  {
+   "in": {
+    "color": "ff8800",
+    "brightness": 60,
+    "soft_effect": "breathing",
+    "soft_period": 3
+   },
+   "loaded": "{\"color\": \"ff8800\", \"brightness\": 60, \"effect\": \"solid\", \"soft_effect\": \"breathing\", \"soft_period\": 3}",
+   "wanted": true,
+   "static": [
+    153,
+    82,
+    0
+   ],
+   "frames": [
+    [
+     0,
+     [
+      8,
+      4,
+      0
+     ]
+    ],
+    [
+     0.4,
+     [
+      32,
+      17,
+      0
+     ]
+    ],
+    [
+     1.3,
+     [
+      147,
+      78,
+      0
+     ]
+    ],
+    [
+     2,
+     [
+      117,
+      62,
+      0
+     ]
+    ],
+    [
+     3.7,
+     [
+      73,
+      39,
+      0
+     ]
+    ],
+    [
+     6.1,
+     [
+      9,
+      5,
+      0
+     ]
+    ],
+    [
+     11.9,
+     [
+      9,
+      5,
+      0
+     ]
+    ]
+   ]
+  },
+  {
+   "in": {
+    "color": "#102030",
+    "soft_effect": "rainbow",
+    "brightness": 40
+   },
+   "loaded": "{\"color\": \"#102030\", \"brightness\": 40, \"effect\": \"solid\", \"soft_effect\": \"rainbow\", \"soft_period\": 4}",
+   "wanted": true,
+   "static": [
+    6,
+    13,
+    19
+   ],
+   "frames": [
+    [
+     0,
+     [
+      102,
+      0,
+      0
+     ]
+    ],
+    [
+     0.4,
+     [
+      102,
+      31,
+      0
+     ]
+    ],
+    [
+     1.3,
+     [
+      102,
+      99,
+      0
+     ]
+    ],
+    [
+     2,
+     [
+      51,
+      102,
+      0
+     ]
+    ],
+    [
+     3.7,
+     [
+      0,
+      102,
+      79
+     ]
+    ],
+    [
+     6.1,
+     [
+      59,
+      0,
+      102
+     ]
+    ],
+    [
+     11.9,
+     [
+      0,
+      102,
+      94
+     ]
+    ]
+   ]
+  },
+  {
+   "in": {
+    "effect": "off",
+    "soft_effect": "rainbow"
+   },
+   "loaded": "{\"color\": \"ffffff\", \"brightness\": 100, \"effect\": \"off\", \"soft_effect\": \"rainbow\", \"soft_period\": 4}",
+   "wanted": false,
+   "static": [
+    0,
+    0,
+    0
+   ],
+   "frames": [
+    [
+     0,
+     [
+      255,
+      0,
+      0
+     ]
+    ],
+    [
+     0.4,
+     [
+      255,
+      77,
+      0
+     ]
+    ],
+    [
+     1.3,
+     [
+      255,
+      249,
+      0
+     ]
+    ],
+    [
+     2,
+     [
+      128,
+      255,
+      0
+     ]
+    ],
+    [
+     3.7,
+     [
+      0,
+      255,
+      198
+     ]
+    ],
+    [
+     6.1,
+     [
+      147,
+      0,
+      255
+     ]
+    ],
+    [
+     11.9,
+     [
+      0,
+      255,
+      236
+     ]
+    ]
+   ]
+  },
+  {
+   "in": {
+    "soft_effect": "breathing",
+    "soft_period": 0
+   },
+   "loaded": "{\"color\": \"ffffff\", \"brightness\": 100, \"effect\": \"solid\", \"soft_effect\": \"breathing\", \"soft_period\": 0}",
+   "wanted": true,
+   "static": [
+    255,
+    255,
+    255
+   ],
+   "frames": [
+    [
+     0,
+     [
+      13,
+      13,
+      13
+     ]
+    ],
+    [
+     0.4,
+     [
+      36,
+      36,
+      36
+     ]
+    ],
+    [
+     1.3,
+     [
+      189,
+      189,
+      189
+     ]
+    ],
+    [
+     2,
+     [
+      255,
+      255,
+      255
+     ]
+    ],
+    [
+     3.7,
+     [
+      26,
+      26,
+      26
+     ]
+    ],
+    [
+     6.1,
+     [
+      254,
+      254,
+      254
+     ]
+    ],
+    [
+     11.9,
+     [
+      14,
+      14,
+      14
+     ]
+    ]
+   ]
+  },
+  {
+   "in": {
+    "soft_effect": "breathing",
+    "soft_period": 0.2,
+    "extra": 1
+   },
+   "loaded": "{\"color\": \"ffffff\", \"brightness\": 100, \"effect\": \"solid\", \"soft_effect\": \"breathing\", \"soft_period\": 0.2, \"extra\": 1}",
+   "wanted": true,
+   "static": [
+    255,
+    255,
+    255
+   ],
+   "frames": [
+    [
+     0,
+     [
+      13,
+      13,
+      13
+     ]
+    ],
+    [
+     0.4,
+     [
+      232,
+      232,
+      232
+     ]
+    ],
+    [
+     1.3,
+     [
+      171,
+      171,
+      171
+     ]
+    ],
+    [
+     2,
+     [
+      13,
+      13,
+      13
+     ]
+    ],
+    [
+     3.7,
+     [
+      171,
+      171,
+      171
+     ]
+    ],
+    [
+     6.1,
+     [
+      36,
+      36,
+      36
+     ]
+    ],
+    [
+     11.9,
+     [
+      36,
+      36,
+      36
+     ]
+    ]
+   ]
+  }
+ ],
+ "dominant": [
+  {
+   "nc": 3,
+   "hex": "",
+   "rgb": [
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "nc": 3,
+   "hex": "",
+   "rgb": [
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "nc": 3,
+   "hex": "b88709b88c08b68a07b68a0cb68b09b8870ab98c07b4890bb7890cb98c07b5880bb6890bb58c09b78b09b78707b68807b78907b78909b6890ab9890cb48909b68c09b48b07b8880ab48b0ab9890ab88a09b78a09b48a0ab88c09b5880cb98b0bb6890cb58a08b9870ab48b0ab88b0ab78707b5890bb4890a",
+   "rgb": [
+    255,
+    191,
+    13
+   ]
+  },
+  {
+   "nc": 3,
+   "hex": "63bc4a68027b7c60e043b5f453754379da7bf772cde73a92d1881a07bc0c8e86847ac45cb5e91771918822f02550379a82949cc8262a5b241a015a3673798c943be25e66b3d613b14c64f9acaa8f5c989be280d6d939717f9d2e4c86147bf780cb09fbec6134225dd19771e4eb7cb414083725463ff6c1fc",
+   "rgb": [
+    66,
+    255,
+    71
+   ]
+  },
+  {
+   "nc": 4,
+   "hex": "908dcfff908acfff918aceff9189cdff9289cfff9489ccff9089cbff8f8bcfff8f8bcbff8f8bcdff938bcfff918bceff9389cfff8f8dccff918acbff8f8bcfff948acfff9389cbff938ecaff948ecaff908ccdff908accff948ecfff8f89caff948eccff9289cbff908dcfff8f89ccff938ecaff8f89caff8f8acbff928dcfff948ccdff908ecdff948accff948acdff9289ccff938dccff938acbff908dceff948bcaff908ccfff8f8acdff928ecdff8f8acaff938dcaff908ecfff938bcaff938acbff948bcdff948dccff928bcfff9489cdff9189cbff918dccff948ccbff9189ccff928bcaff948dcaff938ccfff",
+   "rgb": [
+    117,
+    102,
+    255
+   ]
+  },
+  {
+   "nc": 4,
+   "hex": "0754baff52ecc5fffb8304ff3401eeff1cddcbff05aa8eff8b9543ffba9da5ff0c8e14ff77f004ffd433daff139254ffa56d60ff78d30bff1f2739ff6f29b7ff4939c1ff5ba932ffa19255ff816179ffb124dfffb2f70effe713b3fff71ab2ff46eb67ff5f1535ff5d37faff364220ffac33b8ffeb151dffed6e39ffd02770ff16635fff3e757cff794610ff2fe060ffb18d1dffb18e23ffbf8332ff26a9bcff9035bdff902fc7ff1d8eb3ff90370fff12dad4ff88f096ff32ebd1ff8541e6ff06f850ff2c2113fff3a93dff74295fffcbc22eff9082e7ff8e5394ff5284bfff2592efffaf1e81ffd07461ff86beb2ff",
+   "rgb": [
+    41,
+    255,
+    233
+   ]
+  },
+  {
+   "nc": 3,
+   "hex": "60eb055def085ef00961ee055fee095ef00662ed085dee0660ec095eef095dee085eef075dee065eeb0a5dec0661ed0962ec085eed0a60ec0962ef095eed0562ee0761ec0662ef0560ef0760ee0562ee0662ef065def075eec0761ee0a5def075ff0085df0055ded0961eb055deb065fef065dee075fef0a5fec0861f0075fee055dee0a5deb0960ec0960f00861ec0861f00861ef0661ee0a60eb085eec0860ee085fec065df0055dee0762eb0760ed0862ec065fec075ff0085ff00761eb055fef0a5df00561ec0962ee095feb0961ec0a62ec0860ed0662ee0a5ef00862ee0660eb065eeb075fed065eec0861f0055eeb0961ef0562ec055eee0962eb085dee065ded0660eb085ded0a5feb0661eb0a62ee085fed0660ed0662ed065eed0660ec0860ee0561ec0661ec0560ec0861ef065df00860ee0662ec0a5eeb095eee0961ec0660ee0a60f00a5deb0a5dec065eef065eed095ef0065fef0662ed055eed0a60ef0a60f00a62ed095ded0a61ed085dec055dee0662ed065df0055def065df0065fed0a5deb0560ef0861ef0861ee0a5eed055ef0065fed055eef0860ec0961ef095df00660ed0960eb0860f00a62f00a61ef085fec0961ed0861ef095deb0961ee0661ed085eee0560f00661f00862ee0662eb0a62f00a60ec0a62ef065eeb0860f0085fef0a5deb0860f00560ed0661f00562eb0760ed065dee075fec0561f00561ef0560f00a61ef0760ee0a62ec0862eb0860eb0961ec055fee085eeb0662ee0a62ec0861ed065fee0561ee0861ec0a5dee0a61ed0960ef0760ec065fee055dee0661ed075eed0762ee0760ed0a5fef0a61ee0a",
+   "rgb": [
+    103,
+    255,
+    8
+   ]
+  },
+  {
+   "nc": 3,
+   "hex": "f12076492fc4639583d83fb167f7561897e3d20a2520e81ea0cc94679056b22f0afd9d50438c869269cf92759546b69412dff48c4660489bea04a34d950166541d533095c18ba309da89380bf8225b8f2d44c1b0c7c0cd97ba9390c114189dcb27187914e6bdc7c098f6be79fa592b4b9913d4cf4a710ef3c06201892d40f4e8a4dc49fea3153e172a4a7a0a0003421110e2dfb5ed59944ac19a2bc53158bf3158d1b4d973e54bb52f239705811891be7aa0929e138aa54583ac798632a798a2724611e1406365fc98fb78514a101e2be1a74fd529e502c0d31df75162c59280d1546e8633fd4d75290ea08c542287874cec2f955dedd36ce7ccc79e6fd9b035694064d8c642fca19852caff52faa676f23c422f86398678adb5f1e803d896164f43872fb121ec1133ff0f19aa9279bb3f02a412d214d334809c2b83e48ee5acbd259879aba10a4213b50ee6b5eaa2fe63d5511499812d08a60a2fdff018438faf0e824d17a34b49e6f0af7511a0d68e0d3462b22aa1ba23f195bf0ec4966ca0bc049ffa1e64e0d6ccad2d14e2aabb4c9258301c0fafd4018b9e7af24c13bf52d67ae6d9695c4ad87ff6d3fcda0aa5abce94df6a2229878623dd086f1d3a2b7d926cf7feeda0c807c0d86931b56e571542921c92f0128da2405cb9b7ade26e8b69af680ead5c44b4391dd5c34412e516642c51a3808e96a4c03297214c9ebd531eba60227fd78d73305b82c03af0a9589b42b465c7d029909f2417d8ee9fbbba96b35136f3400868f285e989b52c595b0039f8b6e55b1448d403a33763e7398629277bd7a746f1fa378f63f8103d4b433a2dc7cc031720f8",
+   "rgb": [
+    226,
+    255,
+    41
+   ]
+  }
+ ]
+}

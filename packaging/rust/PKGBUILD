@@ -1,0 +1,47 @@
+# Maintainer: dork40 <213346863+dork40@users.noreply.github.com>
+# Preview of the Rust version. Not published; installs next to `clickwell` without sharing a file.
+pkgname=clickwell-rs-git
+pkgver=2.0.0.alpha.1
+pkgrel=1
+pkgdesc="Mouse light, speed, scrolling, buttons, click debounce and per-app profiles (Rust preview)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/dork40/clickwell"
+license=('MIT')
+depends=('gtk4>=1:4.14' 'libadwaita>=1:1.5' 'gdk-pixbuf2' 'glib2' 'glibc' 'gcc-libs' 'cairo' 'pango' 'graphene' 'hicolor-icon-theme')
+makedepends=('cargo' 'git' 'glib2-devel')
+checkdepends=('dbus')
+optdepends=('libratbag: DPI, report rate, buttons and LEDs on many gaming mice'
+            'openrgb: light on many more mice')
+options=('!lto')
+source=("clickwell::git+$url.git#branch=rust")
+sha256sums=('SKIP')
+
+prepare() {
+    cd clickwell
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+pkgver() {
+    cd clickwell
+    printf '2.0.0.alpha.1.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+    cd clickwell
+    CARGO_TARGET_DIR=target cargo build --release --frozen -p clickwell-cli -p clickwell-app
+}
+
+check() {
+    cd clickwell
+    CARGO_TARGET_DIR=target cargo test --frozen -p clickwell-core -p clickwell-cli
+}
+
+package() {
+    cd clickwell
+    local id=io.github.dork40.ClickwellRs
+    install -Dm755 target/release/clickwell-rs target/release/clickwell-rs-window -t "$pkgdir/usr/bin/"
+    install -Dm644 "data/$id.desktop" -t "$pkgdir/usr/share/applications/"
+    install -Dm644 "data/$id.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+    install -Dm644 data/70-clickwell-hyperx.rules "$pkgdir/usr/lib/udev/rules.d/71-clickwell-rs-hyperx.rules"
+    install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

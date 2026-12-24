@@ -1,0 +1,108 @@
+# Clickwell in Rust: what is there, and how it was checked
+
+Compared with the Python version 1.2.0 plus its unreleased "Follow power profile".
+The Python files are still in this repository; nothing was removed.
+
+**Proven** means an automated test ran it. **Same as Python** means it was compared with output
+recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/tests/fixtures`).
+"Live" in the last column is what no test could do: it needs a real mouse or a real desktop session.
+
+## Settings and command line
+
+| Feature | Status | Test | Still needs live |
+|---|---|---|---|
+| `settings.json`, `profiles.json`, `lighting.json`, export file | done, byte for byte same as Python | `settings_files_are_byte_identical`, `both_versions_share_their_files` (Python reads ours, we read Python's) | |
+| `hardware.json` | done | `light_is_stored_like_the_python_window_does` | |
+| `--status --toggle --power-state --battery --waybar --health --export --import --yes --apply --version` | done | `crates/cli/tests/world.rs` runs the program | |
+| `--daemon` | done | `background_service_switches_profiles_and_shows_a_tray_icon` | your panel |
+| `--filter` (and the old name `--debounce`) | done | `tests/vm/filter_vm.py` | your mouse |
+| `--light RRGGBB [%]` (was `python -m clickwell.hyperx`) | done | VM | your mouse |
+| User services | done; own names while on trial (`clickwell-rs.service`, `clickwell-rs-filter.service`), never together with the old ones | `services_start_stop_and_never_run_beside_the_old_ones` (fake systemctl) | real systemd |
+| udev rule | the same file | `health_offers_fixes_through_pkexec_only` | |
+
+## Desktops
+
+| Desktop | Status | Test | Still needs live |
+|---|---|---|---|
+| Hyprland, Lua and classic config | done, same commands and files as Python | `applying_runs_the_same_commands`, `desktop_texts_match`, `hook_line_is_added_once_with_a_backup` | yes |
+| Sway, KDE Plasma, GNOME, X11 | done, same commands | the same tests | yes |
+| Unsupported desktop | done, explained in the window | window test | |
+| Per-app profiles (Hyprland, Sway) | done | `window_events_match`, `world.rs` with a fake Hyprland socket | yes |
+| Flatpak: commands run on the host | done | `flatpak_runs_tools_on_the_host` | a Flatpak was not built |
+
+## Mice
+
+| Feature | Status | Test | Still needs live |
+|---|---|---|---|
+| HyperX Pulsefire Haste 03f0:0f8f: colour, brightness, save | done, packets byte for byte same except the settings block, which stays the mouse's own; shown at once, stored while the mouse rests | `hyperx_packets_are_byte_identical`, `storing_a_colour_leaves_the_mouses_own_settings_alone`, `a_picked_colour_shows_at_once_and_is_stored_at_the_first_short_rest`, VM; once on a real mouse | how it feels |
+| libratbag: light, effects, DPI, report rate, buttons | done | fake bus, and `ratbag_dbus.rs` over a private D-Bus that checks value types | a libratbag mouse |
+| OpenRGB SDK | done, packets byte for byte same | `openrgb_packets_are_byte_identical` | a real server |
+| Starting and stopping the OpenRGB server | done | none | yes |
+| One mouse seen by two providers | done | `a_mouse_from_two_providers_is_listed_once` | |
+| Battery: kernel and UPower | done | `batteries_match`, `batteries_come_from_the_kernel_once` | UPower itself |
+
+## Click filter
+
+| Feature | Status | Test | Still needs live |
+|---|---|---|---|
+| Debounce, click-lock, remaps (button, key, macro, command, off) | done; click-lock and remaps decide as Python does, debounce is better on purpose | `a_button_that_opens_in_the_middle_of_a_click_learns_to_wait`, `feel_tests`, `click_lock_decides_the_same`, `remaps_behave_the_same`, VM | feel |
+| Mouse comes back after kill, stop, hang | done | VM, with real kernel devices | |
+| No stuck buttons | done | `no_sequence_leaves_a_button_stuck` (300 random runs), VM | |
+| Mouse plugged in later | done | VM | |
+| Software light effects | done | `a_software_effect_plays_about_8_frames_a_second_then_restores_the_colour` | your mouse |
+
+## Window
+
+| Python | Rust | Test |
+|---|---|---|
+| Settings tab: speed, acceleration, scrolling, natural | Pointer page | window test |
+| Left-handed, middle click with two buttons, remaps, press-a-button | Buttons page, also by clicking the drawing | remaps: window test; press-a-button needs a real mouse |
+| Lighting: colour, brightness, on/off, wallpaper, effects, power profile | Light page, first | window test |
+| DPI, report rate, buttons stored in the mouse | Pointer and Buttons pages | DPI and rate: window test; buttons: `ratbag_writes_then_commits` |
+| Debounce, double-click time, click-lock, click test | Clicks page | debounce: window test; `double_click_time_keeps_the_rest_of_the_file`, `clicks_are_counted` |
+| Profiles, Gaming mode, background mode | Profiles page | window test |
+| Test tab: report rate, jitter, graph | Tools page | maths: `report_rate_maths_matches`; reading a mouse is only written |
+| Calculator tab | Tools page | `sensitivity_maths_matches`, window test |
+| Battery, health check, export/import, reset | top of the window, menu | battery and health: window test; the file dialogs are only written |
+
+The window test (`tests/ui/run.sh`; the parts done with a pointer also on a private KWin with
+`tests/ui/run.sh wayland`) also checks names for screen readers, reaching the colours with
+Tab, sizes down to 340x420, that nothing moves when animations are off, and how many
+frames are drawn (none while nothing changes). No screen reader was used.
+
+## Different on purpose
+
+- Debounce is a switch, "Stop accidental double clicks" (12 ms at first), with a slider from 5 to 80 ms.
+  In settings.json 0 is still off and everything else on.
+- Debounce: Python passes a release at once, so a worn contact that opens in the middle of a click still
+  gives two clicks and ends drags (its VM test fails). Here a press within the chosen time (at least 15 ms)
+  of the button opening is no new click; only if it is then held for 250 ms it counts, as a drag. A button
+  seen opening in the middle of a click also has its releases wait 1.5 times its longest gap + 1 ms, at
+  most 15 ms, so drags survive. All other clicks pass at once. Never less than the 25 ms rules of
+  libinput, which don't apply to virtual mice.
+- Scrolling over a slider never changes it, sideways neither.
+- The filter follows settings.json and lighting.json while it runs. Python restarts it for every change,
+  which lets go of the mouse and takes it again.
+- A HyperX colour is shown once, at once, and stored by `--store-light` when nobody has touched the
+  mouse for 20 seconds; until then it may go back to the stored colour now and then. Python stores after every pause, also
+  while the mouse moves; the pointer stands still for 0.6 to 1.4 s each time. The colour not yet stored is in
+  `light-unsaved`, a file Python ignores. One left over is stored by the services, not by opening the window.
+- Switching the light off or on is stored at once: in the first pause of 0.25 s, after 2 s at the latest, even
+  while the mouse moves. The pointer stops for that one time; an "off" that waits would come back on by itself.
+- `--light` also writes lighting.json, and an open window follows that file.
+- Effects and the colour of a profile pause while the mouse is used.
+- After an update the window has the running filter replaced, when no button is held and the mouse rests.
+- Storing a colour leaves the mouse's other settings as they are. Python overwrites them, probably
+  including the DPI levels, with the ones NGENUITY had in the capture.
+- Double-click time also sets `org.gnome.desktop.peripherals.mouse double-click` outside GNOME, because GTK
+  on Wayland uses that and not settings.ini.
+- A mouse plugged in while the filter runs is picked up. Python's test for this fails.
+- Starting the filter while a button is held waits for the release. Python leaves the button stuck.
+- A filter that hangs for 3 seconds is ended by the kernel, which gives the mouse back.
+- Macros no longer hold up the pointer while they are typed.
+- The window shows the mouse at once and adds OpenRGB's mice when its server is ready.
+- Command line and services are one program without GTK; the window is a second one.
+
+## Needs
+
+Rust 1.93 to build, GTK 4.14, libadwaita 1.5 (Ubuntu 24.04 and newer; CI builds and tests there and on Arch).

@@ -1,0 +1,229 @@
+//! Click debounce and click-lock, as plain logic with no devices.
+//!
+//! A click may not feel slow, so nothing waits without a reason:
+//!
+//! - A press goes through at once. Only one that comes sooner after the button opened than the
+//!   chosen time, or than any finger can, is still the same click. It is dropped; if the button
+//!   then stays down for [`SAME_CLICK`], something is being dragged, and it counts after all.
+//! - A release goes through at once too. A worn switch, though, also opens for some ms in the middle
+//!   of a click, and at that moment nobody can tell that from a release. A button that was seen
+//!   doing it has its releases wait, a little longer than its own longest gap and never more than
+//!   [`LONGEST`]. A button that doesn't do it never pays for it.
+//! - Within [`DESKTOP_MS`] of the press a release waits for the end of that time. libinput does the
+//!   same to a mouse without the filter, but leaves virtual ones like the filter's copy alone.
+//!
+//! The first gap in the middle of a click thus still ends it for apps, but doesn't start another.
+//! With no time chosen (the filter runs for other reasons) a press waits as long as libinput would
+//! make it wait, and counts if the button is still down then.
+
+use crate::pyjson::Map;
+use std::collections::BTreeMap;
+
+/// BTN_LEFT .. BTN_TASK
+pub const BUTTONS: std::ops::Range<u16> = 0x110..0x118;
+/// What libinput does by itself for a mouse without the filter.
+pub const DESKTOP_MS: i64 = 25;
+const DESKTOP: f64 = DESKTOP_MS as f64 / 1000.0;
+/// The longest a release waits for a contact to close again. No finger is that quick.
+pub const LONGEST: f64 = 0.015;
+/// A press that belongs to the click before it is forgotten, unless it is held for this long.
+pub const SAME_CLICK: f64 = 0.250;
+/// Closed again for this long, the button was never let go.
+const STEADY: f64 = 0.010;
+/// Clicks without a gap after which a button counts as healthy again.
+const FORGET: u32 = 300;
+
+#[derive(Default, Clone, Copy)]
+struct Button {
+    /// What was passed on.
+    down: bool,
+    /// When to pass on the other state, if the switch still has it by then.
+    due: Option<f64>,
+    /// The press that was passed on.
+    pressed: Option<f64>,
+    /// The opening that was passed on as a release.
+    released: Option<f64>,
+    /// The contact itself: when it last closed and opened.
+    closed: f64,
+    opened: Option<f64>,
+    /// A gap that may have been in the middle of a click; the next moments tell.
+    gap: Option<f64>,
+    /// The longest one that was, and the clicks since the last.
+    worst: f64,
+    clean: u32,
+}
+
+impl Button {
+    /// How long a release waits.
+    fn hold(&self) -> f64 {
+        if self.worst > 0.0 { (self.worst * 1.5 + 0.001).min(LONGEST) } else { 0.0 }
+    }
+
+    /// The contact is still closed: was the gap before that one in the middle of a click?
+    fn learn(&mut self, now: f64) {
+        if now - self.closed >= STEADY
+            && let Some(g) = self.gap.take()
+        {
+            self.worst = self.worst.max(g);
+            self.clean = 0;
+        }
+    }
+
+    fn press(&mut self, at: f64) {
+        self.down = true;
+        self.pressed = Some(at);
+        self.clean += 1;
+        if self.clean > FORGET {
+            self.worst = 0.0;
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Debounce {
+    time: f64,
+    buttons: BTreeMap<u16, Button>,
+    /// How long the contact was open in the last bounce that was stopped, in seconds.
+    pub last_gap: Option<f64>,
+}
+
+impl Debounce {
+    /// Edges already waiting keep the time they were given.
+    pub fn set_ms(&mut self, ms: i64) {
+        self.time = ms.max(0) as f64 / 1000.0;
+    }
+
+    /// A physical edge in; the value to send now, or None to hold it back.
+    pub fn feed(&mut self, code: u16, value: i32, now: f64) -> Option<i32> {
+        let b = self.buttons.entry(code).or_default();
+        if value != 0 {
+            let gap = b.opened.map(|t| now - t);
+            b.closed = now;
+            // right after the press is no middle of a click: every switch bounces there
+            let middle = !b.down || b.opened >= b.pressed.map(|t| t + DESKTOP);
+            b.gap = gap.filter(|g| middle && *g < LONGEST);
+            if b.down {
+                if b.due.take().is_some() {
+                    self.last_gap = gap;
+                }
+                return None;
+            }
+            let mut until = b.released.map_or(now, |t| t + self.time.max(DESKTOP));
+            if self.time > 0.0 && gap.is_some_and(|g| g < self.time.max(LONGEST)) {
+                until = until.max(now + SAME_CLICK);
+            }
+            if now < until {
+                b.due = Some(until);
+                return None;
+            }
+            b.press(now);
+            return Some(value);
+        }
+        b.learn(now);
+        let before = b.opened.replace(now);
+        if !b.down {
+            if b.due.take().is_some() {
+                self.last_gap = before.map(|t| b.closed - t);
+            }
+            return None;
+        }
+        let until = b.pressed.map_or(now, |t| t + DESKTOP).max(now + b.hold());
+        if now < until {
+            b.due = Some(until);
+            return None;
+        }
+        b.down = false;
+        b.released = Some(now);
+        Some(0)
+    }
+
+    /// Edges to send because their time is up.
+    pub fn expire(&mut self, now: f64) -> Vec<(u16, i32)> {
+        let mut out = vec![];
+        for (&code, b) in &mut self.buttons {
+            if b.due.is_some_and(|t| now >= t) {
+                b.due = None;
+                if b.down {
+                    b.down = false;
+                    b.released = b.opened;
+                } else {
+                    b.learn(now);
+                    b.press(b.closed);
+                }
+                out.push((code, i32::from(b.down)));
+            }
+        }
+        out
+    }
+
+    pub fn next_deadline(&self) -> Option<f64> {
+        self.buttons.values().filter_map(|b| b.due).min_by(f64::total_cmp)
+    }
+
+    /// Presses that may still be passed on.
+    pub fn presses_waiting(&self) -> u64 {
+        self.buttons.values().filter(|b| b.due.is_some() && !b.down).count() as u64
+    }
+
+    /// How long releases wait now, for the button where it is longest, in seconds.
+    pub fn hold(&self) -> f64 {
+        self.buttons.values().map(Button::hold).fold(0.0, f64::max)
+    }
+}
+
+/// Hold the left button for a while and it stays down until the next click. Off at 0 ms.
+pub struct ClickLock {
+    time: f64,
+    down_at: Option<f64>,
+    pub locked: bool,
+    /// The click that ends the lock: its press is swallowed, its release is sent.
+    pub releasing: bool,
+}
+
+impl ClickLock {
+    pub fn new(ms: i64) -> Self {
+        ClickLock { time: ms as f64 / 1000.0, down_at: None, locked: false, releasing: false }
+    }
+
+    pub fn feed(&mut self, value: i32, now: f64) -> Option<i32> {
+        if self.time == 0.0 {
+            return Some(value);
+        }
+        if value == 1 {
+            if self.locked {
+                (self.locked, self.releasing) = (false, true);
+                return None;
+            }
+            self.down_at = Some(now);
+            return Some(1);
+        }
+        if std::mem::take(&mut self.releasing) {
+            return Some(0);
+        }
+        if self.down_at.take().is_some_and(|t| now - t >= self.time) {
+            self.locked = true;
+            return None;
+        }
+        Some(0)
+    }
+}
+
+/// How desktops spell device names: "HP, Inc X" -> "hp--inc-x".
+pub fn norm(name: &str) -> String {
+    let s: String = name.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
+    s.trim_matches('-').to_owned()
+}
+
+/// What the filter should do to one mouse.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Rules {
+    pub debounce_ms: i64,
+    pub click_lock_ms: i64,
+    pub remap: Map,
+}
+
+impl Rules {
+    pub fn any(&self) -> bool {
+        self.debounce_ms != 0 || self.click_lock_ms != 0 || !self.remap.is_empty()
+    }
+}

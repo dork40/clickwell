@@ -1,0 +1,82 @@
+/* Clickwell: petrol water, copper rim, warm text. Colours come from palette-dark/-light.css. */
+
+.cw-window { color: @cw_text; }
+/* no fades: moving the pointer over the window would keep the whole desktop redrawing */
+.cw-window * { transition: none; }
+window.cw-window { background-color: @cw_bg; color: @cw_text; }
+.cw-window headerbar { background: none; box-shadow: none; color: @cw_text; min-height: 44px; }
+.cw-stage { background-color: @cw_stage; padding: 0 18px 18px; }
+.cw-window.wide .cw-stage { border-right: 1px solid @cw_line; }
+
+.cw-name { font-weight: 700; font-size: 1.25em; }
+.cw-name > button { background: none; padding: 4px 10px; min-height: 30px; }
+.cw-name > button:hover { background-color: @cw_hover; }
+.cw-dim { color: @cw_dim; }
+.cw-small { font-size: .9em; }
+.cw-number { font-feature-settings: "tnum"; }
+.cw-big { font-size: 2.1em; font-weight: 750; font-feature-settings: "tnum"; }
+
+/* page switcher: words on a line, the current one underlined in copper */
+.cw-tabs { background: none; box-shadow: none; border: none; }
+.cw-tabs > button {
+  background: none; box-shadow: none; border: none; border-radius: 0;
+  padding: 8px 2px; margin: 0 9px; min-width: 0; color: @cw_dim; font-weight: 600;
+  border-bottom: 2px solid transparent;
+}
+.cw-tabs > button:hover { color: @cw_text; }
+.cw-tabs > button:checked { color: @cw_text; border-bottom-color: @cw_accent; }
+.cw-tabs > button:focus-visible { outline: 2px solid @cw_accent; outline-offset: 2px; border-radius: 6px; }
+
+.cw-page { padding: 10px 18px 34px; }
+.wide .cw-page { padding: 10px 26px 34px; }
+.cw-page flowboxchild { padding: 0; }
+.cw-section { margin-top: 26px; }
+.cw-section:first-child { margin-top: 12px; }
+.cw-title { font-weight: 700; font-size: 1.12em; }
+.cw-row { padding: 11px 0; border-top: 1px solid @cw_line; }
+.cw-row:disabled, .cw-section:disabled { opacity: .55; }
+.cw-block { padding: 14px 16px; border-radius: 12px; background-color: @cw_surface; }
+
+/* sliders */
+.cw-window scale { padding: 8px 0; min-height: 22px; }
+.cw-window scale > trough { min-height: 8px; border-radius: 8px; background-color: @cw_trough; }
+.cw-window scale > trough > highlight { border-radius: 8px; background-color: @cw_accent; min-height: 8px; min-width: 8px; }
+.cw-window scale > trough > slider {
+  min-width: 20px; min-height: 20px; margin: -7px; border-radius: 20px; padding: 0;
+  background: none; background-color: #fbf6ec; box-shadow: 0 1px 4px rgba(0,0,0,.45);
+}
+.cw-window scale:focus-visible > trough > slider { outline: 3px solid @cw_accent; outline-offset: 2px; }
+.cw-window scale.cw-paint > trough { background: none; min-height: 14px; }
+.cw-window scale.cw-paint > trough > highlight { background: none; }
+.cw-window scale.cw-paint > trough > slider { min-width: 14px; min-height: 26px; border-radius: 7px; margin: -7px; }
+
+/* colours to pick from */
+.cw-drop { min-width: 34px; min-height: 34px; padding: 0; border-radius: 17px 17px 17px 5px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.cw-drop:hover { box-shadow: inset 0 0 0 2px rgba(255,255,255,.5); }
+.cw-drop.chosen { outline: 2px solid @cw_accent; outline-offset: 3px; }
+.cw-drop:focus-visible { outline: 3px solid @cw_text; outline-offset: 3px; }
+.cw-hex { font-feature-settings: "tnum"; min-width: 7em; }
+
+/* effects */
+.cw-effect { padding: 0; border-radius: 12px; background-color: @cw_surface; box-shadow: inset 0 0 0 1px @cw_line; color: @cw_text; font-weight: 600; }
+.cw-effect:hover { background-color: @cw_hover; }
+.cw-effect:checked { box-shadow: inset 0 0 0 2px @cw_accent; }
+.cw-effect:focus-visible { outline: 2px solid @cw_accent; outline-offset: 2px; }
+.cw-effect label { margin: 0 12px 10px; }
+
+.cw-wall { border-radius: 10px; }
+.cw-pad { border-radius: 14px; background-color: @cw_surface; box-shadow: inset 0 0 0 1px @cw_line; min-height: 132px; }
+.cw-pad.small { min-height: 76px; }
+.cw-pad:hover { background-color: @cw_hover; }
+.cw-pad:focus-visible { outline: 2px solid @cw_accent; outline-offset: 2px; }
+
+.cw-button-row { background: none; box-shadow: none; border: none; border-radius: 0; border-top: 1px solid @cw_line; padding: 11px 6px; font-weight: normal; color: @cw_text; }
+.cw-button-row:hover { background-color: @cw_hover; }
+.cw-button-row:focus-visible { outline: 2px solid @cw_accent; outline-offset: -2px; }
+.cw-does { color: @cw_accent_text; font-weight: 600; }
+
+.cw-window .boxed-list, .cw-window .boxed-list > row { background-color: @cw_surface; color: @cw_text; }
+.cw-window entry, .cw-window spinbutton { background-color: @cw_surface; color: @cw_text; }
+.cw-note { padding: 12px 14px; border-radius: 12px; background-color: @cw_surface; border-left: 3px solid @cw_accent; }
+.cw-warn { color: @cw_warn; }
+.cw-window toast { background-color: @cw_hover; color: @cw_text; box-shadow: 0 0 0 1px @cw_line, 0 4px 14px rgba(0,0,0,.35); }

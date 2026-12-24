@@ -22,7 +22,7 @@ are used by Clickwell.
   The udev rule `data/70-clickwell-hyperx.rules` (`TAG+="uaccess"`) gives the
   logged-in user access.
 
-## Direct colour (what Clickwell uses)
+## Direct colour (only for moving effects and profile colours)
 
 One lighting frame is three packets (zero-padded to 64 bytes):
 
@@ -37,13 +37,26 @@ white `81ffffff…02`, off `81000000…02`.
 
 NGENUITY re-sends the frame about 15 times per second, and OpenRGB's driver for
 this mouse notes it falls back to its stored effect a few seconds after the last
-frame. A frame takes the mouse about 6 ms, and probably more than that: in a recording on 2026-12-22
-the mouse sent about 500 reports/s in the first second after several colour changes, and about 860/s
-some seconds later (not after every change, and whether movement was lost is unknown). So Clickwell
-sends one frame when a colour is chosen, and otherwise only while the mouse makes a pause: at most every
-2.5 s until the colour can be saved, so the mouse doesn't go back to the stored one before that.
-A software effect (8 frames a second) and a profile's own colour (one a second) do need frames.
-They are sent only while the mouse has been untouched for a second.
+frame.
+
+### A frame slows the pointer down for two seconds
+
+**Measured** on a real mouse on 2026-12-23, by listening to its input device while its owner picked
+colours (`tests/live/mouse_lag.py` has the method). One frame was sent for each colour, nothing was
+stored. After each of the 4 frames the mouse went on sending reports at nearly its full rate (600 to
+1000 a second), but with only 1.1 to 1.9 counts in each. 1.8 to 2.0 s after the choice that jumped to
+5 to 11 counts within 0.1 s. The number of reports alone looks healthy, which is why earlier
+measurements here missed it.
+
+**Not known:** why (a lower sensitivity while the direct mode lasts would fit), whether several frames in
+a row make it longer, and whether a save without any frame does the same afterwards. The recording has
+no save in it.
+
+So Clickwell sends **no frame for a still colour**: not when it is picked, not again later, and not
+around the save. Until 2026-12-23 it did all three. A software effect (8 frames a second) and a
+profile's own colour (one a second) can't do without frames. They are sent only while the mouse has
+been untouched for a second, and whoever picks it up within two seconds of the last one gets the
+slow pointer. The window says so next to the effects.
 
 ## Save to mouse (what makes it stick)
 
@@ -66,12 +79,11 @@ The mouse echoes each `04 xx` command with status byte `[3]=01`.
 Verified on the real mouse: Clickwell's save gets byte-identical replies to
 NGENUITY's for the same colour, and the effect checksum changes with the colour.
 
-What the light does during a save has not been seen by anybody on purpose; the owner of a mouse saw "a
-different shade" between two colours when a save ran without frames around it. A likely reason is the
-effect being replaced frame by frame in step 4. Clickwell therefore sends one direct frame right before
-step 1 and one right after step 6, in the same claim of the interface. (NGENUITY streams frames while a
-colour is being chosen, so a save after a frame is nothing new to the mouse; whether it streams during the
-save wasn't written down.) That this hides the change is an **assumption**.
+What the light does during a save has not been watched on purpose. The owner of a mouse saw "a
+different shade" between two colours when a save ran without frames around it (**reported**). A likely
+reason is the effect being replaced frame by frame in step 4 (**assumed**). For a while one direct frame
+was sent right before step 1 and one right after step 6 to hide that; he then saw the light turn bright,
+dim and bright again (**reported**; that the frames caused it is **assumed**). Now the save is sent alone.
 
 ### The settings block (steps 1 and 2)
 
@@ -94,10 +106,14 @@ Before anything is written, the block must be 64 bytes, start with 12 zeros, end
 nothing is stored and the colour stays noted as unsaved. Leaving step 2 out instead has
 never been seen from NGENUITY, so it isn't done.
 
-Cost, measured on the real mouse: a transfer takes about 2 ms, 5 ms during a save. So a direct frame is
-about 6 ms and a save 0.6 to 1.4 s, spread evenly over its 208 transfers: there is no single slow
-step to leave out. The pointer was reported to stop during it, so save only while the mouse rests.
-The exception is switching the light off or on: that is saved in the first pause of 0.25 s, or after 2 s.
+Cost, measured on the real mouse: a transfer takes about 2 ms, 5 ms during a save. So a save takes 0.6 to
+1.4 s, spread evenly over its 208 transfers: there is no single slow step to leave out. The pointer
+was **reported** to stop during it. So a colour is saved once and nothing is sent afterwards:
+
+* picked by hand, or the light switched off or on: when the choice hasn't changed for 0.7 s, in the first
+  pause of 0.25 s, and 2 s after the choice at the latest;
+* not picked by hand (the power profile's colour, one left over from a crash): when nobody has touched the
+  mouse for 20 s.
 
 ## Other traffic seen (not used by Clickwell)
 

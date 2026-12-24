@@ -393,15 +393,11 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
         let t = json!({"color": c, "stage": stage}).to_string();
         std::fs::write(s.ctx.runtime.join("clickwell-light-state"), t).unwrap();
     };
-    for (what, said) in [
-        ("shown", "On the mouse. It is saved when you leave"),
-        ("soon", "Switched. Saving it in the mouse right away; the pointer may stop"),
-        ("storing", "Saving it in the mouse. The pointer may stop"),
-    ] {
-        stage("1da9b8", what);
-        wait(250).await;
-        r.is(texts(&win).contains(said), &format!("the window says when it is {what}"));
-    }
+    wait(1500).await;
+    r.is(texts(&win).contains("The pointer then stops once, for about a second."), "the window says what comes");
+    stage("1da9b8", "storing");
+    wait(250).await;
+    r.is(texts(&win).contains("Saving it in the mouse now. The pointer stops"), "and when it happens");
     std::fs::remove_file(s.ctx.dir().join("light-unsaved")).unwrap(); // what the process does
     stage("1da9b8", "stored");
     drop(busy);
@@ -415,18 +411,19 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     r.is(drops[5].has_css_class("chosen"), "the chosen colour is marked");
     s.shot(out, "light-lagoon").await;
 
-    // off and on again are asked for as what they are: stored at once, not after a long rest
+    // whatever is changed by hand is asked for as picked: stored soon, not after a long rest
     let ask = s.ctx.runtime.join("clickwell-light-now");
     let asked = || std::fs::read_to_string(&ask).unwrap_or_default();
     s.ui.change_light(|l| l.brightness = 75);
     wait(300).await;
-    r.is(asked() == "colour", "a new brightness can wait");
+    r.is(asked() == "1b9eac", &format!("a new brightness is stored soon ({})", asked()));
     let on = all::<gtk::Switch>(&win).into_iter().find(|w| w.is_active() && w.is_mapped()).unwrap();
     for (active, rgb) in [(false, (0, 0, 0)), (true, (27, 158, 172))] {
         on.set_active(active);
         wait(300).await;
         let got = (asked(), keep::pending(&s.ctx));
-        r.is(got == ("switch".into(), Some(rgb)), &format!("light on = {active} is stored at once {got:?}"));
+        let want = (clickwell_core::hyperx::hex(rgb), Some(rgb));
+        r.is(got == want, &format!("light on = {active} is stored soon {got:?}"));
     }
     std::fs::remove_file(s.ctx.dir().join("light-unsaved")).unwrap();
     std::fs::remove_file(&ask).unwrap();
@@ -478,6 +475,7 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     let on =
         std::fs::read_to_string(s.ctx.dir().join("lighting.json")).unwrap().contains(r#""soft_effect": "rainbow""#);
     r.is(on && unit.exists(), "Rainbow is saved and its service set up");
+    r.is(texts(&win).contains("slow for up to 2 seconds when you pick it up"), "and its cost is said next to it");
     s.shot(out, "light-rainbow").await;
     tiles[0].set_active(true);
     let wall = button(&win, "Use it");

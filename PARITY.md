@@ -34,7 +34,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 
 | Feature | Status | Test | Still needs live |
 |---|---|---|---|
-| HyperX Pulsefire Haste 03f0:0f8f: colour, brightness, save | done, packets byte for byte same except the settings block, which stays the mouse's own; shown at once, stored while the mouse rests | `hyperx_packets_are_byte_identical`, `storing_a_colour_leaves_the_mouses_own_settings_alone`, `a_picked_colour_shows_at_once_and_is_stored_at_the_first_short_rest`, VM; once on a real mouse | how it feels |
+| HyperX Pulsefire Haste 03f0:0f8f: colour, brightness, save | done, packets byte for byte same except the settings block, which stays the mouse's own; stored once, about 1 to 2 s after the choice | `hyperx_packets_are_byte_identical`, `storing_a_colour_leaves_the_mouses_own_settings_alone`, `a_picked_colour_is_stored_once_in_the_first_pause`, `a_still_colour_is_never_sent_as_a_frame`, VM; the packets once on a real mouse | whether the pointer stays quick after a store (not measured) |
 | libratbag: light, effects, DPI, report rate, buttons | done | fake bus, and `ratbag_dbus.rs` over a private D-Bus that checks value types | a libratbag mouse |
 | OpenRGB SDK | done, packets byte for byte same | `openrgb_packets_are_byte_identical` | a real server |
 | Starting and stopping the OpenRGB server | done | none | yes |
@@ -49,7 +49,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 | Mouse comes back after kill, stop, hang | done | VM, with real kernel devices | |
 | No stuck buttons | done | `no_sequence_leaves_a_button_stuck` (300 random runs), VM | |
 | Mouse plugged in later | done | VM | |
-| Software light effects | done | `a_software_effect_plays_about_8_frames_a_second_then_restores_the_colour` | your mouse |
+| Software light effects | done | `a_software_effect_plays_about_8_frames_a_second_and_ends_without_another` | your mouse |
 
 ## Window
 
@@ -83,14 +83,16 @@ frames are drawn (none while nothing changes). No screen reader was used.
 - Scrolling over a slider never changes it, sideways neither.
 - The filter follows settings.json and lighting.json while it runs. Python restarts it for every change,
   which lets go of the mouse and takes it again.
-- A HyperX colour is shown once, at once, and stored by `--store-light` when nobody has touched the
-  mouse for 20 seconds; until then it may go back to the stored colour now and then. Python stores after every pause, also
-  while the mouse moves; the pointer stands still for 0.6 to 1.4 s each time. The colour not yet stored is in
-  `light-unsaved`, a file Python ignores. One left over is stored by the services, not by opening the window.
-- Switching the light off or on is stored at once: in the first pause of 0.25 s, after 2 s at the latest, even
-  while the mouse moves. The pointer stops for that one time; an "off" that waits would come back on by itself.
+- A HyperX colour that is picked is stored by `--store-light`, once: when it hasn't changed for 0.7 s, in the
+  first pause of 0.25 s, 2 s after the choice at the latest. Switching the light off or on is the same. The
+  pointer stops for 0.6 to 1.4 s that one time. Nothing shows it before that: a direct frame makes the pointer
+  crawl for 2 s (measured, docs/hyperx-protocol.md). Python shows every step with frames and stores after
+  every pause. The colour not yet stored is in `light-unsaved`, a file Python ignores.
+- A colour nobody picked by hand (the power profile's, one left over) is stored after 20 s without a touch.
+  One left over is stored by the services, not by opening the window.
 - `--light` also writes lighting.json, and an open window follows that file.
-- Effects and the colour of a profile pause while the mouse is used.
+- Effects and the colour of a profile pause while the mouse is used. They need direct frames, so picking the
+  mouse up within 2 s of one still finds it slow. A stopped effect sends no last frame.
 - After an update the window has the running filter replaced, when no button is held and the mouse rests.
 - Storing a colour leaves the mouse's other settings as they are. Python overwrites them, probably
   including the DPI levels, with the ones NGENUITY had in the capture.

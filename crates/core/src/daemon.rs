@@ -124,7 +124,7 @@ impl Daemon {
 
     /// A HyperX forgets a shown colour after a few seconds; without this it goes back to the
     /// stored one while the profile is still on. After the profile that is just what's wanted.
-    /// It also goes back while the mouse is used: a frame every second would slow that down.
+    /// It also goes back while the mouse is used: each frame slows the pointer down for two seconds.
     fn keep_profile_light(&mut self) {
         let Some(l) = self.applier.light.clone() else { return };
         // one hand on the light at a time: an effect or a colour being chosen goes first

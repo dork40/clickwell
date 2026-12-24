@@ -132,9 +132,8 @@ pub enum News {
 
 /// How often a mouse that is lit through another program follows while a colour is being chosen.
 const SHOW_MS: u64 = 125;
-/// A HyperX gets nothing while it is used, and choosing is done with that same mouse. It shows the
-/// choice once, when the slider was let go and nothing changed for this long (a held arrow key
-/// repeats faster).
+/// A HyperX gets nothing while a colour is being chosen. The choice is written down when the slider
+/// was let go and nothing changed for this long (a held arrow key repeats faster).
 const SETTLED_MS: u64 = 60;
 /// The window follows a colour being dragged this often. On a 165 Hz screen it would otherwise draw
 /// the whole mouse 165 times a second, and the compositor with it. (Each of these costs two or three
@@ -567,7 +566,6 @@ impl Ui {
 
     fn show_light(self: &Rc<Self>, hw: Hardware) {
         let (map, l) = (self.light.borrow().clone(), self.light_now());
-        let switch = effects::as_light(&effects::stored(self.ctx(), &hw.info)).on != l.on;
         if let Err(e) = effects::store(self.ctx(), &hw.info, &map) {
             self.toast(&format!("Couldn't save the colour: {e}"));
         }
@@ -575,7 +573,7 @@ impl Ui {
             return; // it only changes the mouse when it saves
         }
         if hw.info.native() {
-            return self.keep_light(switch);
+            return self.keep_light();
         }
         let next = self.next_light.clone();
         *next.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
@@ -585,11 +583,10 @@ impl Ui {
         });
     }
 
-    /// Have the HyperX show and store what lighting.json says; right away if the light was switched
-    /// off or on, or if somebody asked for it.
-    pub fn keep_light(&self, switch: bool) {
+    /// Have the HyperX store what lighting.json says, within about two seconds.
+    pub fn keep_light(&self) {
         let rgb = effects::static_rgb(&effects::load_light(self.ctx()));
-        if let Err(e) = keep::choose(self.ctx(), rgb, switch) {
+        if let Err(e) = keep::choose(self.ctx(), rgb) {
             self.toast(&format!("Couldn't note the colour: {e}"));
         }
     }

@@ -5,6 +5,10 @@
 
 It only listens: it never takes the mouse and sends it nothing. Of each report it keeps the time and
 how far it moved in total, not where to, and it doesn't look at buttons. Nothing is written to disk.
+
+The number of reports alone hides the worst kind of lag: after a direct lighting frame a Pulsefire Haste
+went on sending 900 reports a second for two seconds, but each with 1 to 2 counts instead of 8 to 20.
+So this looks at the counts in each report too.
 For developers; not installed.
 """
 import argparse
@@ -109,13 +113,48 @@ def summary(got):
             "long": sum(g > 8 for g in gaps) / moving, "counts": sum(c for _, c in got) / moving}
 
 
-def show(name, got, used):
+def tenths(got):
+    """[(start, reports, counts)] of each 0.1 s with movement."""
+    out = {}
+    for t, d in got:
+        n, far = out.get(int(t * 10), (0, 0))
+        out[int(t * 10)] = n + 1, far + d
+    return [(k / 10, *v) for k, v in sorted(out.items())]
+
+
+def crawl(bins, start, longest=4.0):
+    """Did the mouse report tiny steps from `start` on, and suddenly much bigger ones after that?
+    (seconds until then, counts per report before, and after), or None. `bins` as from tenths()."""
+    moving = [(t, far / n) for t, n, far in bins if n >= 20 and t >= start]
+    best = None
+    for i, (t, _) in enumerate(moving):
+        before = [c for at, c in moving[:i] if at >= t - 1]
+        after = [c for at, c in moving[i:] if at < t + 0.5]
+        if not 0.5 <= t - start <= longest or len(before) < 5 or len(after) < 4:
+            continue
+        slow, fast = (sorted(v)[len(v) // 2] for v in (before, after))
+        # all of it was slow, not only the end: a hand slows down and speeds up more gradually
+        calm = sum(c < 2 * slow for _, c in moving[:i]) >= 0.8 * i
+        if calm and fast >= 2.5 * slow and (best is None or fast / slow > best[2] / best[1]):
+            best = t - start, slow, fast
+    return best
+
+
+def stop(got):
+    """The longest silence between two reports, in seconds: storing a colour makes one."""
+    return max((b[0] - a[0] for a, b in zip(got, got[1:])), default=0.0)
+
+
+def show(name, got, used, chosen=None):
     s = summary(got)
     if not s:
         return print(f"{name:34} too little movement")
-    print(f"{name:34} {s['rate']:5.0f} reports/s  gap {s['median']:5.2f} ms, 99% {s['p99']:5.1f}  "
-          f"over 8 ms: {s['long']:4.1f}/s  {s['counts']:7.0f} counts/s  "
+    print(f"{name:34} {s['rate']:5.0f} reports/s  {s['counts'] / s['rate']:5.1f} counts each  "
+          f"gap {s['median']:5.2f} ms, 99% {s['p99']:5.1f}  "
+          f"over 8 ms: {s['long']:4.1f}/s  {s['counts']:7.0f} counts/s  longest stop {stop(got):4.1f} s  "
           f"desktop {used['desktop']:3.0f} %  window {used['window']:3.0f} %")
+    if chosen and (c := crawl(tenths(got), chosen)):
+        print(f"{'':34} SLOW for {c[0]:.1f} s after the colour: {c[1]:.1f} counts a report, then {c[2]:.1f}")
 
 
 def main():
@@ -131,7 +170,8 @@ def main():
         if ready:
             ready()
         print(f"     Now move in steady circles for {a.seconds:.0f} seconds, always at about the same speed...")
-        results.append((name, *record(find(), a.seconds)))
+        chosen = time.time() if ready else None
+        results.append((name, *record(find(), a.seconds), chosen))
         print("     Done, you can stop.")
 
     def wait_for(there, text):
@@ -144,12 +184,14 @@ def main():
     step("right after a colour", "Get ready to pick a colour.",
          lambda: wait_for(True, "Pick a colour in Clickwell, then don't stop moving."))
     step("after it was stored", "Let go of the mouse until the next line shows up.",
-         lambda: wait_for(False, "Waiting until the mouse has the colour (3 seconds without a touch)..."))
+         lambda: wait_for(False, "Waiting until the mouse has the colour..."))
     print()
     for r in results:
         show(*r)
     print("\nThe same speed of the hand gives the same counts/s: clearly fewer in one row means lost movement.\n"
           "Fewer reports/s in the last two rows: the mouse itself is slower after a colour.\n"
+          "SLOW: the mouse went on reporting, but only tiny steps. Once can be your hand; about the same\n"
+          "time again and again is the mouse. A stop of up to 1.4 s in row 3 is the colour being stored.\n"
           "More 'desktop' in row 2 than in row 1: the window costs the desktop that much.")
 
 

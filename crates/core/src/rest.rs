@@ -8,7 +8,8 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::path::Path;
 use std::time::{Instant, SystemTime};
 
-/// Untouched for this long, a mouse is resting: time for a frame of an effect.
+/// Untouched for this long, a mouse is resting: time for a frame of an effect. (Its slowdown lasts two
+/// seconds, so it can reach into the next movement whatever is chosen here.)
 const REST: f64 = 1.0;
 
 /// Notices any use of a mouse, without taking it or looking at what is done with it. Looks

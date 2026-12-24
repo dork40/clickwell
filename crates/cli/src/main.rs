@@ -17,10 +17,9 @@ Without a command, opens the window.
   --toggle [NAME]        flip a profile (default: gaming), print 1 or 0
   --status [NAME]        print 1 if that profile is switched on, else 0
   --power-state NAME     show the colour of quiet, balanced, performance, game or turbo; auto to stop
-  --light RRGGBB [%]     colour of a HyperX Pulsefire Haste. It shows at once and is
-                         stored when you leave the mouse alone for 20 seconds
-  --light off            light off. This, and a colour after it, is stored at once;
-                         the pointer may stop for about a second
+  --light RRGGBB [%]     colour of a HyperX Pulsefire Haste, stored in it within about
+                         two seconds; the pointer stops once, for about a second
+  --light off            light off, the same way
   --battery [--waybar]   battery levels as JSON
   --health               check that everything Clickwell needs is there
   --export FILE          save every setting to one file
@@ -101,8 +100,7 @@ fn light(ctx: &Ctx, colour: Option<&str>, percent: Option<&str>) -> i32 {
         (l.rgb, l.brightness) = (rgb, brightness.clamp(5, 100));
     }
     let map = effects::with_light(&old, &l);
-    let switch = !l.on || !effects::as_light(&old).on;
-    match effects::store(ctx, &info, &map).and_then(|()| keep::choose(ctx, effects::static_rgb(&map), switch)) {
+    match effects::store(ctx, &info, &map).and_then(|()| keep::choose(ctx, effects::static_rgb(&map))) {
         Ok(()) => 0,
         Err(e) => fail(1, e),
     }

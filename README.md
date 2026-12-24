@@ -140,8 +140,9 @@ not by real Logitech/Razer/SteelSeries mice. Reports welcome.
 HyperX protocol: [docs/hyperx-protocol.md](docs/hyperx-protocol.md). The light needs the udev rule
 [70-clickwell-hyperx.rules](data/70-clickwell-hyperx.rules). *Health check* in the menu offers to add it; replug the
 mouse once afterwards. From a terminal: `clickwell-rs --light ff8800 [brightness%]` or `clickwell-rs --light off`.
-A new colour shows at once and is stored in the mouse when you've left it alone for 20 seconds.
-Turning the light off or on is stored right away.
+A new colour, and turning the light off or on, is stored in the mouse within about two seconds; the pointer
+stops once for about a second then. Breathing, Rainbow and a profile's own colour have to be sent all the
+time while the mouse rests, and make it slow for up to 2 seconds when you pick it up.
 </details>
 
 ## Battery, backup and health check

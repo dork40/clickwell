@@ -410,7 +410,7 @@ fn hyperx_shows_with_three_packets_and_saves_with_the_long_sequence() {
 }
 
 #[test]
-fn a_software_effect_plays_about_8_frames_a_second_then_restores_the_colour() {
+fn a_software_effect_plays_about_8_frames_a_second_and_ends_without_another() {
     let light =
         effects::with_defaults(&map(json!({"color": "00ff00", "brightness": 50, "soft_effect": "breathing"})));
     let seen = Arc::new(Mutex::new(vec![]));
@@ -424,10 +424,10 @@ fn a_software_effect_plays_about_8_frames_a_second_then_restores_the_colour() {
         }),
     );
     std::thread::sleep(std::time::Duration::from_millis(1050));
+    let n = seen.lock().unwrap().len();
     drop(p);
-    let seen = seen.lock().unwrap();
-    assert!((5..=10).contains(&seen.len()), "{}", seen.len());
-    assert_eq!(seen.last(), Some(&(0, 128, 0)));
+    assert!((5..=10).contains(&n), "{n}");
+    assert_eq!(seen.lock().unwrap().len(), n); // the mouse goes back to its stored colour by itself
 }
 
 #[test]
@@ -568,78 +568,49 @@ fn a_profiles_colour_stays_while_the_profile_is_on() {
     assert_eq!(log.take(), Vec::<String>::new());
 }
 
-type Done = (i32, keep::Step, Rgb);
-
-/// What `Plan` does for these choices (time in ms, colour, kind), until it stores.
-fn plan(asks: &[(i32, Rgb, keep::Ask)], first: Rgb, still: &dyn Fn(f64) -> Option<f64>) -> Vec<Done> {
-    let (mut p, mut out, mut want) = (keep::Plan::default(), vec![], first);
+/// When `Plan` stores what, for these choices (time in ms, colour); `picked`: by hand. The time without a
+/// touch is given over time, in seconds.
+fn stores(choices: &[(i32, Rgb)], picked: bool, still: &dyn Fn(f64) -> Option<f64>) -> Vec<(i32, Rgb)> {
+    let (mut p, mut out, mut want) = (keep::Plan::default(), vec![], None);
     for ms in (0..60_000).step_by(50) {
-        let ask = asks.iter().find(|a| a.0 == ms);
-        want = ask.map_or(want, |a| a.1);
+        want = choices.iter().find(|c| c.0 == ms).map(|c| c.1).or(want);
         let t = f64::from(ms) / 1000.0;
-        let step = p.now(t, want, ask.map_or(keep::Ask::Nothing, |a| a.2), still(t));
-        if step != keep::Step::Wait {
-            out.push((ms, step, want));
-        }
-        if step == keep::Step::Store {
-            break;
+        if want.is_some_and(|w| p.store_now(t, w, picked, still(t))) {
+            out.extend(want.take().map(|w| (ms, w))); // nothing is left to do until the next choice
         }
     }
     out
 }
 
-/// The mouse forgets a shown colour after some seconds, so an "off" that isn't stored comes back on.
+/// Storing stops the pointer for about a second, so it happens once, and soon enough to belong to the choice.
 #[test]
-fn switching_the_light_is_stored_at_once() {
-    use keep::Ask::{Colour, Switch};
-    use keep::Step::*;
+fn a_picked_colour_is_stored_once_in_the_first_pause() {
     let (off, red, blue) = ((0, 0, 0), (255, 0, 0), (0, 0, 255));
+    let one = |still: &dyn Fn(f64) -> Option<f64>| stores(&[(0, red)], true, still);
     // a hand that rests already, one that lets go after a second, one that never does, and no way to know
-    let run = |still: &dyn Fn(f64) -> Option<f64>| plan(&[(0, off, Switch)], off, still);
-    assert_eq!(run(&|t| Some(t + 9.0)), [(0, Show, off), (250, Store, off)]);
-    assert_eq!(run(&|t| Some((t - 1.0 + 1e-9).max(0.0))), [(0, Show, off), (1250, Store, off)]);
-    assert_eq!(run(&|_| Some(0.0)), [(0, Show, off), (2000, Store, off)]);
-    assert_eq!(run(&|_| None), [(0, Show, off), (2000, Store, off)]);
-    // on again before that: only the last one is stored
-    let out = plan(&[(0, off, Switch), (200, red, Switch)], off, &|t| Some(t + 9.0));
-    assert_eq!(out, [(0, Show, off), (200, Show, red), (450, Store, red)]);
-    // on, and another colour right after: the mouse still has "off" stored, so that can't wait either
-    let out = plan(&[(0, red, Switch), (1000, blue, Colour)], red, &|_| Some(0.0));
-    assert_eq!(out, [(0, Show, red), (1000, Show, blue), (3000, Store, blue)]);
+    assert_eq!(one(&|t| Some(t + 9.0)), [(700, red)]);
+    assert_eq!(one(&|t| Some((t - 1.0 + 1e-9).max(0.0))), [(1250, red)]);
+    assert_eq!(one(&|_| Some(0.0)), [(2000, red)]);
+    assert_eq!(one(&|_| None), [(2000, red)]);
+    // dragged or clicked through many colours for six seconds, moving or resting: only the last one, once
+    let many: Vec<_> = (0..20).map(|i| (i * 300, (i as u8, 9, 9))).chain([(6000, blue)]).collect();
+    assert_eq!(stores(&many, true, &|_| Some(0.0)), [(8000, blue)]);
+    assert_eq!(stores(&many, true, &|t| Some(t + 9.0)), [(6700, blue)]);
+    // off, and on again before that
+    assert_eq!(stores(&[(0, off), (200, red)], true, &|t| Some(t + 9.0)), [(900, red)]);
+    // two choices far apart are two
+    assert_eq!(stores(&[(0, off), (5000, red)], true, &|_| Some(0.0)), [(2000, off), (7000, red)]);
 }
 
+/// The power profile's colour, or one left over from a crash: nobody expects the pointer to stop now.
 #[test]
-fn a_picked_colour_shows_at_once_and_is_stored_when_nobody_uses_the_mouse() {
-    use keep::Step::*;
-    let (red, blue) = ((255, 0, 0), (0, 0, 255));
-    // (time, colour) picked; seconds since the last touch over time; what is done when, in ms
-    let run = |picks: &[(i32, Rgb)], still: &dyn Fn(f64) -> Option<f64>| {
-        plan(&picks.iter().map(|p| (p.0, p.1, keep::Ask::Colour)).collect::<Vec<_>>(), red, still)
-    };
-    let stores = |out: &[(i32, keep::Step, Rgb)]| out.iter().filter(|s| s.1 == Store).copied().collect::<Vec<_>>();
-    // the hand lets go right after the click: kept visible, and stored only after a long rest
-    let out = run(&[(0, red)], &|t| Some(t + 1e-9));
-    assert_eq!(out[..2], [(0, Show, red), (2500, Show, red)]);
-    assert_eq!(stores(&out), [(20_000, Store, red)]);
-    // it moves on without a pause: shown once, then nothing at all until it rests
-    let out = run(&[(0, red)], &|t| Some((t - 10.0 + 1e-9).max(0.0)));
-    assert_eq!(out[..2], [(0, Show, red), (11_000, Show, red)]);
-    assert_eq!(stores(&out), [(30_000, Store, red)]);
-    // the pauses of somebody who is using the mouse never store: that would stop the pointer
-    assert_eq!(stores(&run(&[(0, red)], &|t| Some(t % 15.0))), []);
-    assert_eq!(run(&[(0, red)], &|_| Some(0.0)), [(0, Show, red)]);
-    // short pauses, too short to store: not forgotten by the mouse, but not sent all the time
-    let out = run(&[(0, red)], &|t| Some(t % 1.5));
-    assert!(out.len() <= 24 && out.windows(2).all(|w| w[1].0 - w[0].0 >= 2500), "{out:?}");
-    // colours being tried out: each is seen, only the last one is stored
-    let picks = [(0, red), (500, blue), (2000, red), (3500, blue)];
-    let out = run(&picks, &|t| Some(if t < 4.0 { 0.0 } else { t - 4.0 + 1e-9 }));
-    assert_eq!(out[..4], picks.map(|(ms, c)| (ms, Show, c)));
-    assert_eq!(stores(&out), [(24_000, Store, blue)]);
-    // no way to know whether it moves
-    assert_eq!(run(&[(0, red)], &|_| None), [(0, Show, red), (20_000, Store, red)]);
-    // not picked by hand, for example the power profile: waits for a rest first
-    assert_eq!(run(&[], &|t| Some((t - 3.0 + 1e-9).max(0.0))), [(23_000, Store, red)]);
+fn a_colour_nobody_picked_waits_until_the_mouse_is_left_alone() {
+    let red = (255, 0, 0);
+    let one = |still: &dyn Fn(f64) -> Option<f64>| stores(&[(0, red)], false, still);
+    assert_eq!(one(&|t| Some((t - 3.0 + 1e-9).max(0.0))), [(23_000, red)]);
+    assert_eq!(one(&|t| Some(t % 15.0)), []); // the pauses of somebody who is using the mouse
+    assert_eq!(one(&|t| Some(t + 30.0)), [(700, red)]);
+    assert_eq!(one(&|_| None), [(20_000, red)]);
 }
 
 /// A HyperX as far as storing goes: a settings block of its own, which commands can replace.
@@ -709,14 +680,6 @@ fn storing_a_colour_leaves_the_mouses_own_settings_alone() {
     let mut want = before;
     want[12] = 0xFC;
     assert_eq!(m.settings, want);
-
-    // shown before and after, and otherwise the same packets
-    let (show, save) = (hyperx::frame((1, 2, 3), 100, true).map(Op::Set), hyperx::save_sequence((1, 2, 3)));
-    let seen = hyperx::seen_save((1, 2, 3));
-    assert_eq!((&seen[..3], &seen[3..seen.len() - 3], &seen[seen.len() - 3..]), (&show[..], &save[..], &show[..]));
-    let mut m = FakeHaste::with_own_levels();
-    hyperx::run(&seen, |s, b| m.transfer(s, b)).unwrap();
-    assert_eq!((m.settings, m.colour), (want, Some([1, 2, 3])));
 }
 
 #[test]
@@ -770,10 +733,10 @@ fn a_refused_colour_stays_noted_and_says_why() {
 }
 
 /// Remembers what was sent, and what the window would have said meanwhile.
-struct Watched(Ctx, Vec<(usize, keep::Progress)>);
+struct Watched(Ctx, Vec<(Vec<Op>, keep::Progress)>);
 impl Wire for Watched {
     fn send(&mut self, ops: &[Op]) -> std::io::Result<()> {
-        self.1.push((ops.len(), keep::progress(&self.0)));
+        self.1.push((ops.to_vec(), keep::progress(&self.0)));
         Ok(())
     }
 }
@@ -783,30 +746,44 @@ fn the_window_hears_how_far_a_colour_is() {
     use keep::Progress::*;
     let (_d, ctx, _) = temp(&[]);
     assert_eq!(keep::progress(&ctx), Unknown);
-    settings::write_atomic(&effects::light_file(&ctx), "{\"color\": \"010203\"}").unwrap();
-    keep::choose(&ctx, (1, 2, 3), false).unwrap();
+    let light = |t: &str| settings::write_atomic(&effects::light_file(&ctx), t).unwrap();
+    light("{\"color\": \"010203\"}");
+    keep::queue(&ctx, (1, 2, 3)).unwrap();
     assert_eq!(keep::progress(&ctx), Left); // nobody is at it: there is no such mouse
     let _busy = status::Lock::take(&status::runtime(&ctx, "clickwell-light.lock")).unwrap();
     assert_eq!(keep::progress(&ctx), Waiting);
-    let stage = status::runtime(&ctx, "clickwell-light-state");
-    settings::write_atomic(&stage, "{\"color\": \"010203\", \"stage\": \"soon\"}").unwrap();
-    assert_eq!(keep::progress(&ctx), Soon); // switched on or off: stored within two seconds
+    keep::choose(&ctx, (1, 2, 3)).unwrap();
+    assert_eq!(keep::progress(&ctx), Soon);
     let mut w = Watched(ctx.clone(), vec![]);
     keep::store(&ctx, &mut w, (1, 2, 3)).unwrap();
-    assert_eq!(w.1, [(hyperx::seen_save((1, 2, 3)).len(), Storing)]);
+    assert_eq!(w.1, [(hyperx::save_sequence((1, 2, 3)), Storing)]);
     assert_eq!(keep::progress(&ctx), Stored);
+    // the same colour from the power profile later is nobody's pick any more
+    keep::queue(&ctx, (1, 2, 3)).unwrap();
+    assert_eq!(keep::progress(&ctx), Waiting);
     // another colour since, from another program
-    settings::write_atomic(&effects::light_file(&ctx), "{\"color\": \"040506\"}").unwrap();
+    keep::store(&ctx, &mut w, (1, 2, 3)).unwrap();
+    light("{\"color\": \"040506\"}");
     assert_eq!(keep::progress(&ctx), Unknown);
-    keep::queue(&ctx, (4, 5, 6)).unwrap();
+    keep::choose(&ctx, (4, 5, 6)).unwrap();
     assert!(keep::store(&ctx, &mut Refuses(0), (4, 5, 6)).is_err());
     assert_eq!(keep::progress(&ctx), Failed("odd".into()));
-    // while an effect plays, a still colour isn't shown in between
-    let soft = "{\"color\": \"040506\", \"soft_effect\": \"rainbow\"}";
-    settings::write_atomic(&effects::light_file(&ctx), soft).unwrap();
-    keep::queue(&ctx, (4, 5, 6)).unwrap();
-    keep::store(&ctx, &mut w, (4, 5, 6)).unwrap();
-    assert_eq!(w.1[1].0, hyperx::save_sequence((4, 5, 6)).len());
+}
+
+/// A direct frame makes the pointer crawl for two seconds, so a still colour never gets one.
+#[test]
+fn a_still_colour_is_never_sent_as_a_frame() {
+    let (_d, ctx, _) = temp(&[]);
+    let mut w = Watched(ctx.clone(), vec![]);
+    for (soft, rgb) in [("none", (1, 2, 3)), ("rainbow", (4, 5, 6)), ("none", (0, 0, 0))] {
+        let l = json!({"color": hyperx::hex(rgb), "soft_effect": soft});
+        settings::write_atomic(&effects::light_file(&ctx), &dumps(&l)).unwrap();
+        keep::choose(&ctx, rgb).unwrap();
+        keep::store(&ctx, &mut w, rgb).unwrap();
+    }
+    let direct = |o: &Op| matches!(o, Op::Set(p) if p[0] == 0x81 || p[..2] == [0x04, 0xF2]);
+    assert_eq!(w.1.len(), 3);
+    assert!(!w.1.iter().flat_map(|s| &s.0).any(direct));
 }
 
 #[test]

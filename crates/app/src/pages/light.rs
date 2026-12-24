@@ -172,18 +172,17 @@ fn colour_section(ui: &Rc<Ui>) -> gtk::Box {
     b
 }
 
+const SOON: &str = "The mouse gets it in a moment. The pointer then stops once, for about a second.";
+
 /// What to say about a colour on its way into the mouse, and whether that can still change by
 /// itself. `held`: it is being dragged. `fresh`: chosen a moment ago.
 fn way(p: &Progress, held: bool, fresh: bool) -> (String, bool) {
     let (t, on) = match p {
-        _ if held => ("The mouse shows it when you let go.", true),
-        Progress::Waiting | Progress::Left if fresh => ("Sending it to the mouse…", true),
+        _ if held => ("The mouse gets it when you let go.", true),
+        Progress::Waiting | Progress::Left if fresh => (SOON, true),
         Progress::Waiting => ("The mouse gets it when you leave it alone for 20 seconds.", true),
-        Progress::Shown => ("On the mouse. It is saved when you leave the mouse alone for 20 seconds.", true),
-        Progress::Soon => {
-            ("Switched. Saving it in the mouse right away; the pointer may stop for about a second.", true)
-        }
-        Progress::Storing => ("Saving it in the mouse. The pointer may stop for about a second.", true),
+        Progress::Soon => (SOON, true),
+        Progress::Storing => ("Saving it in the mouse now. The pointer stops for about a second.", true),
         Progress::Stored => ("Saved in the mouse.", false),
         Progress::Left => ("This colour isn't saved in the mouse yet.", false),
         Progress::Failed(why) => return (format!("Couldn't put the colour in the mouse: {why}."), true),
@@ -206,7 +205,7 @@ fn kept(ui: &Rc<Ui>) -> gtk::Box {
     let (me, c) = (ui.clone(), chosen.clone());
     save.connect_clicked(move |_| {
         c.set(Some(Instant::now()));
-        me.keep_light(true);
+        me.keep_light();
         me.tell(News::Light);
     });
     let look = {
@@ -311,7 +310,8 @@ fn effect_section(ui: &Rc<Ui>) -> gtk::Box {
         .build();
     b.append(&tiles);
     let about = dim("This mouse can only store one colour, so Clickwell's background service plays the effect. \
-         It pauses while you use the mouse, because it would slow the pointer down; the stored colour shows then.");
+         It pauses while you use the mouse; the stored colour shows then. \
+         A playing effect makes the mouse slow for up to 2 seconds when you pick it up.");
     about.set_margin_top(10);
     b.append(&about);
     let made: RefCell<Vec<(String, gtk::ToggleButton, gtk::Picture)>> = RefCell::default();
@@ -593,9 +593,8 @@ mod tests {
     #[test]
     fn the_way_of_a_colour_is_said_as_it_is() {
         let say = |p: Progress| way(&p, false, false);
-        assert!(say(Progress::Shown).0.starts_with("On the mouse. It is saved when"));
         for p in [Progress::Soon, Progress::Storing] {
-            assert!(say(p.clone()).0.contains("pointer may stop") && say(p).1);
+            assert!(say(p.clone()).0.contains("stops") && say(p).1);
         }
         assert_eq!(say(Progress::Stored), ("Saved in the mouse.".into(), false));
         assert_eq!(say(Progress::Unknown), (String::new(), false));

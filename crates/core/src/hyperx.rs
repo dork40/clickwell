@@ -2,8 +2,8 @@
 //!
 //! Every command is a 64-byte feature report sent as a control transfer to interface 3, which
 //! has no hidraw node, so it goes through /dev/bus/usb. *Direct* frames show at once but fade
-//! after a few seconds; the *save* sequence, replayed as NGENUITY sends it, stores the colour in
-//! the mouse. One packet differs: the settings block goes back the way this mouse had it.
+//! after a few seconds, and slow the pointer down for two; the *save* sequence, replayed as
+//! NGENUITY sends it, stores the colour in the mouse. One packet differs: the settings block goes back the way this mouse had it.
 
 use crate::Rgb;
 use crate::ctx::Ctx;
@@ -54,7 +54,8 @@ pub fn scale(rgb: Rgb, brightness: i64) -> Rgb {
     (f(rgb.0), f(rgb.1), f(rgb.2))
 }
 
-/// The three packets that show a colour right now.
+/// The three packets that show a colour right now. After them the mouse reports only small steps for
+/// about two seconds, however fast it is moved, so they are for moving effects and profiles only.
 pub fn frame(rgb: Rgb, brightness: i64, on: bool) -> [Packet; 3] {
     let (r, g, b) = if on { scale(rgb, brightness) } else { (0, 0, 0) };
     [pad(&[0x04, 0xF2, 0, 0, 0, 0, 0, 0, 2]), pad(&[0x81, r, g, b, 0, 0, 0, 0, 2]), pad(&[])]
@@ -106,13 +107,6 @@ pub fn save_sequence((r, g, b): Rgb) -> Vec<Op> {
     ops.extend([Set(ends(&[0x08], &[0x23, 0x00, 0x78, 0xAA, 0x55])), cmd(0x21, 1), Get, Set(pad(&[]))]);
     ops.extend([Set(ends(&[], &END)), commit(), Get, cmd(0x25, 7), Get]);
     ops
-}
-
-/// The same, with the colour shown right before and after it. Showing hides what is stored, so
-/// neither the old colour nor a half-written one should be seen meanwhile.
-pub fn seen_save(rgb: Rgb) -> Vec<Op> {
-    let show = || frame(rgb, 100, true).map(Op::Set);
-    show().into_iter().chain(save_sequence(rgb)).chain(show()).collect()
 }
 
 /// "ff8800" or "#ff8800".

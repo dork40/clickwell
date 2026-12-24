@@ -20,6 +20,9 @@ Without a command, opens the window.
   --light RRGGBB [%]     colour of a HyperX Pulsefire Haste, stored in it within about
                          two seconds; the pointer stops once, for about a second
   --light off            light off, the same way
+  --click-mode MODE      what a press counts as, for all mice; prints the mode it is in then.
+                         single: one press is one click. butterfly: every press counts.
+                         toggle: the other one. off: leave it to the desktop. Without MODE: just print
   --battery [--waybar]   battery levels as JSON
   --health               check that everything Clickwell needs is there
   --export FILE          save every setting to one file
@@ -106,6 +109,31 @@ fn light(ctx: &Ctx, colour: Option<&str>, percent: Option<&str>) -> i32 {
     }
 }
 
+fn click_mode(ctx: &Ctx, to: Option<&str>) -> i32 {
+    use clickmode::Mode;
+    let to = match to {
+        None => {
+            println!("{}", clickmode::mode(&settings::load(ctx)).name());
+            return 0;
+        }
+        Some("toggle") => None,
+        Some(name) => match [Mode::Single, Mode::Butterfly, Mode::Off].into_iter().find(|m| m.name() == name) {
+            None => {
+                eprintln!("usage: clickwell --click-mode [single | butterfly | toggle | off]");
+                return 2;
+            }
+            m => m,
+        },
+    };
+    match clickmode::switch(ctx, to) {
+        Ok(m) => {
+            println!("{}", m.name());
+            0
+        }
+        Err(e) => fail(1, e),
+    }
+}
+
 fn open_window(args: &[String]) -> i32 {
     use std::os::unix::process::CommandExt;
     let exe = units::cli_path().with_file_name(format!("{BIN}-window"));
@@ -143,6 +171,8 @@ fn main() {
                 2
             }
         }
+    } else if has("--click-mode") {
+        click_mode(&ctx, after("--click-mode", 1))
     } else if has("--version") {
         println!("{VERSION}");
         0

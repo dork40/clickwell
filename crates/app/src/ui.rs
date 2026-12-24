@@ -5,6 +5,7 @@ use crate::mouse_view::{Motion, MouseView};
 use adw::prelude::*;
 use clickwell_core::backends::{self, Backend};
 use clickwell_core::battery::{self, Battery};
+use clickwell_core::clickmode::{self, Mode};
 use clickwell_core::ctx::Ctx;
 use clickwell_core::devices::{self, Device, Info, Light, same_mouse};
 use clickwell_core::health::{self, Check};
@@ -141,6 +142,7 @@ const SETTLED_MS: u64 = 60;
 const DRAW_MS: u64 = 50;
 
 type Listener = Rc<dyn Fn(&Rc<Ui>, News)>;
+type Changed = fn(&Rc<Ui>);
 
 pub struct Ui {
     pub world: World,
@@ -174,6 +176,8 @@ pub struct Ui {
     /// The double-click time, from the Clicks page.
     pub double_click: Later,
     pub filter_changed: Cell<bool>,
+    /// The click mode or its time was changed here and isn't saved yet.
+    clicks_changed: Cell<bool>,
     /// Since when a mouse button is held down in the window: something may be being dragged.
     pub pressed: Cell<Option<Instant>>,
     /// The drawing and the pages have yet to follow the light.
@@ -183,8 +187,8 @@ pub struct Ui {
     pub follows: Cell<u32>,
     /// The colour to show next. A slow mouse skips the ones in between.
     next_light: Arc<Mutex<Option<Light>>>,
-    /// Tells when lighting.json is written.
-    monitor: RefCell<Option<gtk::gio::FileMonitor>>,
+    /// Tell when settings files are written.
+    monitors: RefCell<Vec<gtk::gio::FileMonitor>>,
 }
 
 impl Ui {
@@ -215,12 +219,13 @@ impl Ui {
             filter: Later::default(),
             double_click: Later::default(),
             filter_changed: Cell::default(),
+            clicks_changed: Cell::default(),
             pressed: Cell::default(),
             follow: Later::default(),
             followed: Cell::default(),
             follows: Cell::default(),
             next_light: Arc::default(),
-            monitor: RefCell::default(),
+            monitors: RefCell::default(),
             world,
         })
     }
@@ -309,22 +314,40 @@ impl Ui {
 
     // -------------------------------------------------------------- settings
 
-    /// The picked mouse's settings, with everything it inherits. The click filter's times are
-    /// its own: what "all mice" adds is not shown as if it were set here.
+    /// The picked mouse's settings, with everything it inherits. Click-lock is its own: what "all
+    /// mice" adds is not shown as if it were set here.
     pub fn current(&self) -> Map {
         let (state, dev) = (self.state.borrow(), self.dev.borrow());
         let mut s = settings::merged(&state, &dev);
-        for k in ["debounce_ms", "click_lock_ms"] {
-            let own = settings::entry(&state, &dev).and_then(|e| e.get(k)).cloned();
-            s.insert(k.into(), own.unwrap_or_else(|| 0.into()));
-        }
+        let own = settings::entry(&state, &dev).and_then(|e| e.get("click_lock_ms")).cloned();
+        s.insert("click_lock_ms".into(), own.unwrap_or_else(|| 0.into()));
         s
     }
 
-    /// Accidental double clicks are stopped for the picked mouse, by itself or as one of all.
-    pub fn stops_doubles(&self) -> bool {
+    /// What a press counts as; the same for all mice.
+    pub fn click_mode(&self) -> Mode {
+        clickmode::mode(&self.state.borrow())
+    }
+
+    /// The time single clicks use for the picked mouse, or 0.
+    pub fn click_time(&self) -> i64 {
         let (state, dev) = (self.state.borrow(), self.dev.borrow());
-        [dev.as_str(), ALL].iter().any(|d| int(settings::entry(&state, d).and_then(|e| e.get("debounce_ms"))) > 0)
+        let time = |d: &str| int(settings::entry(&state, d).and_then(|e| e.get("debounce_ms")));
+        [time(&dev), time(ALL)].into_iter().find(|t| *t > 0).unwrap_or(0)
+    }
+
+    /// Turned by hand here; `--click-mode` does the same from outside. In effect at once.
+    pub fn set_click_mode(self: &Rc<Self>, to: Mode) {
+        if self.filling.get() || self.click_mode() == to {
+            return;
+        }
+        clickmode::set_mode(&mut self.state.borrow_mut(), to);
+        self.filter_changed.set(true);
+        self.clicks_changed.set(true);
+        self.commit.cancel();
+        self.commit_now();
+        self.tell(News::Settings);
+        self.describe();
     }
 
     /// Change one setting of the picked mouse; None removes it. Applied after a short pause.
@@ -343,6 +366,9 @@ impl Ui {
         if ["debounce_ms", "click_lock_ms", "remap"].contains(&key) {
             self.filter_changed.set(true);
         }
+        if key == "debounce_ms" {
+            self.clicks_changed.set(true);
+        }
         self.commit_later();
         self.describe();
     }
@@ -352,7 +378,31 @@ impl Ui {
         self.commit.after(220, move || me.commit_now());
     }
 
+    /// The click mode may have been switched outside a moment ago, while something else was changed here.
+    fn take_click_mode(self: &Rc<Self>) {
+        let new = settings::load(self.ctx());
+        let Some(all) = settings::entry(&new, ALL) else { return };
+        let mut state = self.state.borrow_mut();
+        let mine = settings::entry_mut(&mut state, ALL);
+        let mut changed = false;
+        for k in clickmode::KEYS.into_iter().filter(|k| mine.get(*k) != all.get(*k)).collect::<Vec<_>>() {
+            changed = true;
+            match all.get(k) {
+                Some(v) => drop(mine.insert(k.into(), v.clone())),
+                None => drop(mine.shift_remove(k)),
+            }
+        }
+        drop(state);
+        if changed {
+            self.tell(News::Settings);
+            self.describe();
+        }
+    }
+
     fn commit_now(self: &Rc<Self>) {
+        if !self.clicks_changed.take() {
+            self.take_click_mode();
+        }
         let state = self.state.borrow().clone();
         if let Err(e) = settings::save(self.ctx(), &state) {
             self.toast(&format!("Couldn't save the settings: {e}"));
@@ -403,6 +453,7 @@ impl Ui {
             self.state.borrow_mut().shift_remove(&dev);
         }
         self.filter_changed.set(true);
+        self.clicks_changed.set(true);
         self.tell(News::Settings);
         self.commit_now();
         self.describe();
@@ -604,20 +655,39 @@ impl Ui {
         }
     }
 
-    pub fn watch_light_file(self: &Rc<Self>) {
-        let file = gtk::gio::File::for_path(effects::light_file(self.ctx()));
-        let m = file.monitor_file(gtk::gio::FileMonitorFlags::WATCH_MOVES, gtk::gio::Cancellable::NONE);
-        if let Ok(m) = m {
-            let (me, soon) = (Rc::downgrade(self), Later::default());
-            m.connect_changed(move |_, _, _, _| {
-                let me = me.clone();
-                soon.after(30, move || {
-                    if let Some(ui) = me.upgrade() {
-                        ui.light_file_changed();
-                    }
+    /// settings.json was changed by another program, like `--click-mode` from a panel button.
+    fn settings_file_changed(self: &Rc<Self>) {
+        if self.commit.waiting() {
+            return; // changed here a moment ago; `commit_now` puts both together
+        }
+        let new = settings::load(self.ctx());
+        if !new.is_empty() && new != *self.state.borrow() {
+            self.state.replace(new);
+            self.tell(News::Settings);
+            self.describe();
+        }
+    }
+
+    pub fn watch_files(self: &Rc<Self>) {
+        let files: [(PathBuf, Changed); 2] = [
+            (effects::light_file(self.ctx()), Ui::light_file_changed),
+            (settings::path(self.ctx()), Ui::settings_file_changed),
+        ];
+        for (path, changed) in files {
+            let file = gtk::gio::File::for_path(path);
+            let m = file.monitor_file(gtk::gio::FileMonitorFlags::WATCH_MOVES, gtk::gio::Cancellable::NONE);
+            if let Ok(m) = m {
+                let (me, soon) = (Rc::downgrade(self), Later::default());
+                m.connect_changed(move |_, _, _, _| {
+                    let me = me.clone();
+                    soon.after(30, move || {
+                        if let Some(ui) = me.upgrade() {
+                            changed(&ui);
+                        }
+                    });
                 });
-            });
-            self.monitor.replace(Some(m));
+                self.monitors.borrow_mut().push(m);
+            }
         }
     }
 
@@ -709,8 +779,11 @@ impl Ui {
                 format!("Speed {:+.2}, {a}{n}", clickwell_core::pyjson::num(s.get("speed"), 0.0))
             }
             "buttons" => "Click a button on the drawing to change it".into(),
-            "clicks" if self.stops_doubles() => "Accidental double clicks are stopped".into(),
-            "clicks" => "Click the mouse to test it".into(),
+            "clicks" => match self.click_mode() {
+                Mode::Single => "Single clicks: one press is one click".into(),
+                Mode::Butterfly => "Butterfly: every press counts".into(),
+                Mode::Off => "Click the mouse to test it".into(),
+            },
             "profiles" => {
                 let p = clickwell_core::profiles::Profiles::load(self.ctx());
                 p.manual().map_or("Normal settings".into(), |m| format!("{m} is on"))

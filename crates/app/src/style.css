@@ -63,6 +63,8 @@ window.cw-window { background-color: @cw_bg; color: @cw_text; }
 .cw-effect:checked { box-shadow: inset 0 0 0 2px @cw_accent; }
 .cw-effect:focus-visible { outline: 2px solid @cw_accent; outline-offset: 2px; }
 .cw-effect label { margin: 0 12px 10px; }
+.cw-mode label { margin: 0; }
+.cw-mode { padding: 13px 15px; }
 
 .cw-wall { border-radius: 10px; }
 .cw-pad { border-radius: 14px; background-color: @cw_surface; box-shadow: inset 0 0 0 1px @cw_line; min-height: 132px; }

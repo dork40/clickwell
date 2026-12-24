@@ -68,6 +68,12 @@ fn texts(root: &impl IsA<gtk::Widget>) -> String {
     all::<gtk::Label>(root).iter().map(|l| l.label().to_string()).collect::<Vec<_>>().join("\n")
 }
 
+/// The two halves of the switch on the Clicks page.
+fn modes(root: &impl IsA<gtk::Widget>) -> (gtk::ToggleButton, gtk::ToggleButton) {
+    let mut both = all::<gtk::ToggleButton>(root).into_iter().filter(|b| b.has_css_class("cw-mode"));
+    (both.next().unwrap(), both.next().unwrap())
+}
+
 fn button(root: &impl IsA<gtk::Widget>, text: &str) -> gtk::Button {
     let hit = all::<gtk::Button>(root).into_iter().find(|b| texts(b).contains(text));
     hit.unwrap_or_else(|| panic!("no button {text:?}"))
@@ -540,8 +546,8 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     s.page("clicks").await;
     s.shot(out, "clicks").await;
     let deb = all::<gtk::Scale>(&win).remove(0);
-    let stop = all::<gtk::Switch>(&win).remove(0);
-    r.is(stop.is_active() && deb.value() == 12.0, "a saved time shows as switched on");
+    let (single, butterfly) = modes(&win);
+    r.is(single.is_active() && !butterfly.is_active() && deb.value() == 12.0, "a saved time shows as single clicks");
     r.is(texts(&win).contains("Turning on…"), "a filter that hasn't answered yet is starting");
     let board = Board::new(&s.ctx);
     let mut m = status::Mouse {
@@ -562,46 +568,96 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
         "the filter's numbers are shown",
     );
     (m.clicks, m.passed, m.stopped, m.last_gap_ms) = (108, 105, 3, Some(4.0));
+    let click = |at: f64, gap_ms, passed| status::Click { at, gap_ms, passed };
+    m.recent = vec![click(2000.0, None, true), click(2000.2, Some(130.0), true), click(2000.3, Some(4.0), false)];
     show(&m);
     wait(400).await;
     r.is(
         texts(&win).contains("From the mouse 8   Passed on 7   Blocked 1"),
         "the click test compares the mouse with what was passed on",
     );
+    let t = texts(&win);
+    r.is(
+        t.contains("4 ms, blocked\nBefore that: 130 ms, passed  ·  First click passed")
+            && t.contains("Less than 15 ms"),
+        "and says of each press how long the button was up and whether it passed",
+    );
     s.shot(out, "clicks-working").await;
     s.host.take();
     go(&deb, 0.5).await;
     hand("mousedown 1").await;
-    for ms in [30.0, 5.0, 60.0] {
+    for ms in [30.0, 5.0, 300.0, 60.0] {
         deb.set_value(ms);
         wait(400).await;
+        let warned = texts(&win).contains("double-clicking on purpose is blocked too");
+        r.is(warned == (ms >= 100.0), &format!("{ms} ms: said that it blocks double-clicks: {warned}"));
     }
     let touched = |c: Vec<Vec<String>>| c.iter().any(|c| c[0] == "systemctl");
     r.is(!touched(s.host.take()), "no service is touched while dragging");
     hand("mouseup 1").await;
     wait(500).await;
     r.is(s.stored()["*"]["debounce_ms"] == 60 && !touched(s.host.take()), "a running filter isn't restarted either");
-    drop(board);
-    stop.set_active(false);
-    wait(700).await;
-    r.is(s.stored()["*"]["debounce_ms"] == 0 && touched(s.host.take()), "it can be switched off");
+    butterfly.set_active(true);
+    wait(500).await;
+    let saved = |k: &str| s.stored()["*"][k].clone();
+    r.is(saved("butterfly") == true && saved("debounce_ms") == 0, "butterfly is saved at once");
+    r.is(!touched(s.host.take()), "and a running filter takes it over by itself");
+    r.is(!deb.is_mapped() && texts(&win).contains("Turning on…"), "the slider goes, and the filter is awaited");
+    let quick = (0..5).map(|i| click(2001.0 + 0.05 * f64::from(i), Some(8.0), true)).collect();
+    m = status::Mouse { every: true, debounce_ms: 0, clicks: 113, passed: 110, recent: quick, ..m };
+    show(&m);
+    wait(400).await;
     let t = texts(&win);
-    r.is(t.contains("Off. Turn it on") && !t.contains("blocked") && !deb.is_mapped(), "and is said to be off");
-    s.shot(out, "clicks-off").await;
+    r.is(
+        t.contains("On. Every press goes straight through.") && t.contains("Nothing is blocked."),
+        "then it says so",
+    );
+    r.is(t.contains("8 ms, passed") && !t.contains("extra click"), "and the click test shows every press");
+    s.shot(out, "clicks-butterfly").await;
+    drop(board);
+
+    // the button in the panel, while the window is open and just changed something else
+    s.page("pointer").await;
+    all::<gtk::Scale>(&win).remove(0).set_value(0.4);
+    clickwell_core::clickmode::switch(&s.ctx, None).unwrap();
+    wait(700).await;
+    r.is(saved("debounce_ms") == 60 && saved("speed") == 0.4, "switching from outside loses neither change");
+    s.page("clicks").await;
+    r.is(single.is_active() && deb.value() == 60.0, "the window follows, with the time from before");
+    clickwell_core::clickmode::switch(&s.ctx, None).unwrap();
+    wait(400).await;
+    r.is(butterfly.is_active() && !deb.is_mapped(), "and follows back at once");
+    s.host.take();
+
     s.host.reply("systemctl --user is-active clickwell-rs-filter.service", "failed\n");
-    stop.set_active(true);
+    single.set_active(true);
     wait(4500).await;
     r.is(texts(&win).contains("Not working: it stopped with an error"), "a filter that can't start is reported");
-    r.is(s.stored()["*"]["debounce_ms"] == 60, "switched on again it has the time from before");
+    r.is(saved("debounce_ms") == 60 && deb.value() == 60.0, "single clicks have the time from before");
     s.shot(out, "clicks-failed").await;
     s.ui.pick_mouse("office-mouse");
     wait(300).await;
-    r.is(!stop.is_active() && texts(&win).contains("on for all mice"), "one mouse says what it gets from all mice");
+    r.is(single.is_active() && deb.value() == 60.0, "the switch is the same for every mouse");
     s.ui.pick_mouse("*");
     wait(300).await;
-    r.is(stop.is_active(), "and all mice still have it on");
-    stop.set_active(false);
+    // his case: 5, 80, 5, away and back
+    for ms in [5.0, 80.0, 5.0] {
+        deb.set_value(ms);
+        wait(300).await;
+    }
+    butterfly.set_active(true);
     wait(300).await;
+    single.set_active(true);
+    wait(500).await;
+    r.is(saved("debounce_ms") == 30 && deb.value() == 30.0, "a useless 5 ms isn't brought back, the usual time is");
+    clickwell_core::clickmode::switch(&s.ctx, Some(clickwell_core::clickmode::Mode::Off)).unwrap();
+    wait(400).await;
+    let t = texts(&win);
+    r.is(
+        !single.is_active() && !butterfly.is_active() && t.contains("Neither is on."),
+        "neither is said to be neither",
+    );
+    s.shot(out, "clicks-off").await;
 
     let dbl = all::<gtk::Scale>(&win).remove(0);
     let t = texts(&win);
@@ -723,17 +779,19 @@ async fn by_hand(app: &adw::Application, r: &Report, out: &Path) {
     s.page("clicks").await;
     println!("window: {}x{}, {:?}", win.width(), win.height(), win.surface_transform());
     let deb = all::<gtk::Scale>(&win).remove(0);
-    let stop = all::<gtk::Switch>(&win).remove(0);
+    let (single, butterfly) = modes(&win);
     let ms = |s: &Scene| s.stored()["*"]["debounce_ms"].as_i64().unwrap_or(-1);
     let started =
         |s: &Scene| s.host.take().iter().any(|c| c.join(" ").contains("restart clickwell-rs-filter.service"));
     let page = deb.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>().unwrap();
 
-    go(&stop, 0.5).await;
+    go(&butterfly, 0.5).await;
     hand("click 1").await;
     wait(600).await;
-    r.is(!stop.is_active() && ms(&s) == 0 && !deb.is_mapped(), "a click on the switch turns it off");
-    s.host.take();
+    let on = s.stored()["*"]["butterfly"] == true;
+    r.is(on && !single.is_active() && ms(&s) == 0 && !deb.is_mapped(), "a click chooses butterfly");
+    r.is(started(&s), "and starts the filter, which it needs");
+    go(&single, 0.5).await;
     hand("click 1").await;
     let t = std::time::Instant::now();
     while !started(&s) && t.elapsed().as_secs() < 3 {
@@ -746,8 +804,24 @@ async fn by_hand(app: &adw::Application, r: &Report, out: &Path) {
         wait(20).await;
     }
     let took = t.elapsed().as_millis();
-    r.is(ms(&s) == 12 && took < 1500, &format!("another click turns it on, and {took} ms later it is seen working"));
+    r.is(
+        ms(&s) == 12 && took < 1500,
+        &format!("another click goes back to single, and {took} ms later it is seen working"),
+    );
     drop(board);
+
+    // the click test without a filter: what arrives
+    let pad = all::<gtk::Box>(&win).into_iter().find(|b| b.has_css_class("cw-pad")).unwrap();
+    wait(300).await;
+    go(&pad, 0.5).await;
+    for _ in 0..2 {
+        hand("mousedown 1").await;
+        hand("mouseup 1").await;
+    }
+    wait(200).await;
+    let t = texts(&win);
+    r.is(t.contains(" ms, passed\nBefore that:"), "the click test shows how long the button was up");
+    go(&deb, 0.09).await;
 
     s.host.take();
     let moves = [("dragged right", 0.09, 0.9), ("dragged to the end", 0.9, 0.0), ("dragged from the end", 0.02, 0.6)];
@@ -755,10 +829,10 @@ async fn by_hand(app: &adw::Application, r: &Report, out: &Path) {
         drag(&deb, from, to).await;
         wait(600).await;
         let (v, now, on) = (deb.value().round() as i64, ms(&s), started(&s));
-        let ok = v == now && (now - (5.0 + to * 75.0) as i64).abs() < 4 && now >= 5 && on;
+        let ok = v == now && (now - (5.0 + to * 295.0) as i64).abs() < 16 && now >= 5 && on;
         r.is(ok, &format!("time {what}: slider {v}, saved {now}, service started {on}"));
     }
-    r.is(stop.is_active(), "the slider can't switch it off");
+    r.is(single.is_active(), "the slider can't change the mode");
     s.shot(out, "by-hand").await;
     hand("key Right").await;
     hand("key Right").await;
@@ -798,7 +872,8 @@ async fn by_hand(app: &adw::Application, r: &Report, out: &Path) {
     go(&deb, 0.8).await;
     hand("mouseup 1").await;
     wait(600).await;
-    let ok = (middle - 57.5).abs() < 4.0 && (deb.value() - 65.0).abs() < 4.0 && ms(&s) == deb.value().round() as i64;
+    let ok =
+        (middle - 211.5).abs() < 16.0 && (deb.value() - 241.0).abs() < 16.0 && ms(&s) == deb.value().round() as i64;
     r.is(ok, &format!("a drag goes on through all that: {middle}, then {}", deb.value()));
 
     s.host.take();
@@ -810,7 +885,7 @@ async fn by_hand(app: &adw::Application, r: &Report, out: &Path) {
     r.is(ms(&s) == 33 && started(&s), "a lost button release holds nothing up");
     let no = Output { code: 1, err: "Unit is broken".into(), ..Default::default() };
     s.host.replies.lock().unwrap().insert("systemctl --user restart clickwell-rs-filter.service".into(), no);
-    drag(&deb, 0.37, 0.75).await;
+    drag(&deb, 0.1, 0.75).await;
     wait(600).await;
     let shown = texts(&win).contains("Unit is broken");
     r.is(

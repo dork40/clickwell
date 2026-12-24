@@ -6,8 +6,9 @@
 //! buttons) when this process ends in any way, and an alarm ends it if it ever hangs.
 //! A mouse is only taken over while none of its buttons is down, so no press loses its release.
 
+use crate::clickmode::{self, Mode};
 use crate::ctx::Ctx;
-use crate::debounce::{BUTTONS, ClickLock, Debounce, Rules, norm};
+use crate::debounce::{BUTTONS, Click, ClickLock, Debounce, Rules, norm};
 use crate::devices::native;
 use crate::effects::{self, Player};
 use crate::hyperx;
@@ -28,7 +29,7 @@ use std::io;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 /// The virtual copy's physical path. The Python version uses the same, so neither filters the
 /// other's output.
@@ -53,15 +54,17 @@ pub fn rules_for(state: &Map, name: &str, phys: &str) -> Rules {
     let ms = |k: &str| [own, all].iter().map(|e| int(e.and_then(|e| e.get(k)))).find(|v| *v != 0).unwrap_or(0);
     let mut remap = remap::of(all);
     settings::update(&mut remap, &remap::of(own));
-    Rules { debounce_ms: ms("debounce_ms"), click_lock_ms: ms("click_lock_ms"), remap }
+    let every = all.is_some() && clickmode::mode(state) == Mode::Butterfly;
+    let debounce_ms = if every { 0 } else { ms("debounce_ms") };
+    Rules { debounce_ms, every, click_lock_ms: ms("click_lock_ms"), remap }
 }
 
 /// Does any mouse need the filter?
 pub fn wanted(state: &Map) -> bool {
-    state
-        .values()
-        .filter_map(|v| v.as_object())
-        .any(|s| int(s.get("debounce_ms")) > 0 || int(s.get("click_lock_ms")) > 0 || !remap::of(Some(s)).is_empty())
+    clickmode::mode(state) == Mode::Butterfly
+        || state.values().filter_map(|v| v.as_object()).any(|s| {
+            int(s.get("debounce_ms")) > 0 || int(s.get("click_lock_ms")) > 0 || !remap::of(Some(s)).is_empty()
+        })
 }
 
 pub fn needed(state: &Map, light: &Map) -> bool {
@@ -99,7 +102,7 @@ pub struct Logic {
 impl Logic {
     pub fn new(r: &Rules) -> Self {
         let mut debounce = Debounce::default();
-        debounce.set_ms(r.debounce_ms);
+        debounce.set(r.debounce_ms, r.every, 0.0);
         Logic {
             debounce,
             click_lock: ClickLock::new(r.click_lock_ms.max(0)),
@@ -114,8 +117,9 @@ impl Logic {
     }
 
     /// New settings while running. Buttons being held keep working.
-    pub fn update(&mut self, old: &Rules, new: &Rules, out: &mut Vec<Event>) {
-        self.debounce.set_ms(new.debounce_ms);
+    pub fn update(&mut self, old: &Rules, new: &Rules, now: f64, out: &mut Vec<Event>) {
+        let settled = self.debounce.set(new.debounce_ms, new.every, now);
+        self.late(settled, now, out);
         if old.remap != new.remap || (self.click_lock.locked && old.click_lock_ms != new.click_lock_ms) {
             self.release(out); // the release of what is down now would go to the wrong place
             self.remap = Remapper::new(&new.remap);
@@ -132,6 +136,11 @@ impl Logic {
 
     pub fn last_gap(&self) -> Option<f64> {
         self.debounce.last_gap
+    }
+
+    /// The last presses, oldest first, and what became of them.
+    pub fn recent(&self) -> impl Iterator<Item = &Click> {
+        self.debounce.recent.iter()
     }
 
     /// How long releases wait, in seconds.
@@ -158,6 +167,10 @@ impl Logic {
 
     fn expire(&mut self, now: f64, out: &mut Vec<Event>) {
         let late = self.debounce.expire(now);
+        self.late(late, now, out);
+    }
+
+    fn late(&mut self, late: Vec<(u16, i32)>, now: f64, out: &mut Vec<Event>) {
         for &(code, v) in &late {
             self.debounced(code, v, now, out);
         }
@@ -292,12 +305,13 @@ impl Lane {
 
     fn log(&self) {
         let (ms, n) = (self.rules.debounce_ms, self.logic.remap.len());
-        println!("clickwell-filter: {} -> debounce {ms} ms, {n} remapped button(s)", self.name);
+        let clicks = if self.rules.every { "every press passes".into() } else { format!("debounce {ms} ms") };
+        println!("clickwell-filter: {} -> {clicks}, {n} remapped button(s)", self.name);
     }
 
     /// Use new settings without letting go of the mouse. False if they need another copy: a
     /// remap to a key that this one can't type.
-    fn update(&mut self, rules: Rules) -> io::Result<bool> {
+    fn update(&mut self, rules: Rules, now: f64) -> io::Result<bool> {
         if rules == self.rules {
             return Ok(true);
         }
@@ -305,14 +319,20 @@ impl Lane {
             return Ok(false);
         }
         let mut out = vec![];
-        self.logic.update(&self.rules, &rules, &mut out);
+        self.logic.update(&self.rules, &rules, now, &mut out);
         self.rules = rules;
         self.log();
         self.write(&mut out)?;
         Ok(true)
     }
 
-    fn status(&self) -> status::Mouse {
+    /// `began`: the time of day when the filter's own clock was 0.
+    fn status(&self, began: f64) -> status::Mouse {
+        let click = |c: &Click| status::Click {
+            at: ((began + c.at) * 1000.0).round() / 1000.0,
+            gap_ms: c.gap.map(|g| (g * 10_000.0).round() / 10.0),
+            passed: c.passed,
+        };
         status::Mouse {
             name: self.name.clone(),
             held: self.grab_at.is_none(),
@@ -322,6 +342,8 @@ impl Lane {
             stopped: self.logic.stopped(),
             last_gap_ms: self.logic.last_gap().map(|s| s * 1000.0),
             hold_ms: self.logic.hold() * 1000.0,
+            every: self.rules.every,
+            recent: self.logic.recent().map(click).collect(),
         }
     }
 
@@ -416,6 +438,7 @@ struct Filter {
     error: Option<String>,
     /// Tests name their own device here, so a run can never touch a real mouse.
     only_phys: Option<String>,
+    began: f64,
 }
 
 impl Filter {
@@ -450,7 +473,7 @@ impl Filter {
 
     /// settings.json was written: mice already held just get their new times. True if there may
     /// be other mice to take over now.
-    fn reload(&mut self) -> bool {
+    fn reload(&mut self, now: f64) -> bool {
         let state = settings::load(&self.ctx);
         if state == self.state {
             return false;
@@ -459,12 +482,12 @@ impl Filter {
         let state = &self.state;
         // one that wants nothing any more stays with everything off: letting go would only
         // move it to another device in the middle of what the user is doing
-        self.lanes.retain_mut(|l| l.update(rules_for(state, &l.name, &l.phys)).unwrap_or(false));
+        self.lanes.retain_mut(|l| l.update(rules_for(state, &l.name, &l.phys), now).unwrap_or(false));
         true
     }
 
     fn status(&self) -> Status {
-        Status { mice: self.lanes.iter().map(Lane::status).collect(), error: self.error.clone() }
+        Status { mice: self.lanes.iter().map(|l| l.status(self.began)).collect(), error: self.error.clone() }
     }
 
     /// Run commands of remapped buttons, detached, with the desktop's variables.
@@ -544,13 +567,15 @@ pub fn run(ctx: &Ctx) -> io::Result<()> {
     keep::store_soon(ctx); // a colour from before a crash or a shutdown
     let board = Board::new(ctx);
     let only_phys = Some(ctx.var("CLICKWELL_ONLY_PHYS").to_owned()).filter(|p| !p.is_empty());
-    let mut f = Filter { ctx: ctx.clone(), state, lanes: vec![], refused: HashSet::new(), error: None, only_phys };
+    let start = Instant::now();
+    let clock = || start.elapsed().as_secs_f64();
+    let began = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+    let mut f =
+        Filter { ctx: ctx.clone(), state, lanes: vec![], refused: HashSet::new(), error: None, only_phys, began };
 
     // new mice announce themselves here, so nothing has to wake up just to look
     let news = inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK)?;
     inotify::add_watch(&news, "/dev/input", W::CREATE | W::ATTRIB)?;
-    let start = Instant::now();
-    let clock = || start.elapsed().as_secs_f64();
     let mut scan_at = Some(0.0);
     let (mut shown, mut show_at) = (None, None);
     loop {
@@ -604,7 +629,7 @@ pub fn run(ctx: &Ctx) -> io::Result<()> {
         sys::alarm(0);
         if ready[2] {
             drain(&files);
-            if f.reload() {
+            if f.reload(now) {
                 scan_at = Some(now);
             }
             effect = soft_effect(ctx, effect);
@@ -612,12 +637,12 @@ pub fn run(ctx: &Ctx) -> io::Result<()> {
         if scan_at.is_some_and(|t| now >= t) {
             scan_at = (!f.scan(now)).then_some(now + 3.0);
         }
-        // the window shows these numbers; a few updates a second are enough
+        // the window shows these numbers; ten updates a second are enough
         let status = f.status();
         if shown.as_ref() != Some(&status) && show_at.is_none_or(|t| now >= t) {
             board.show(&status);
             shown = Some(status);
-            show_at = Some(now + 0.25);
+            show_at = Some(now + 0.1);
         } else if show_at.is_some_and(|t| now >= t) {
             show_at = None;
         }

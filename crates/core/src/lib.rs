@@ -4,6 +4,7 @@
 
 pub mod backends;
 pub mod battery;
+pub mod clickmode;
 pub mod ctx;
 pub mod daemon;
 pub mod dblclick;

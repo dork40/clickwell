@@ -13,7 +13,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 |---|---|---|---|
 | `settings.json`, `profiles.json`, `lighting.json`, export file | done, byte for byte same as Python | `settings_files_are_byte_identical`, `both_versions_share_their_files` (Python reads ours, we read Python's) | |
 | `hardware.json` | done | `light_is_stored_like_the_python_window_does` | |
-| `--status --toggle --power-state --battery --waybar --health --export --import --yes --apply --version` | done | `crates/cli/tests/world.rs` runs the program | |
+| `--status --toggle --click-mode --power-state --battery --waybar --health --export --import --yes --apply --version` | done | `crates/cli/tests/world.rs` runs the program | |
 | `--daemon` | done | `background_service_switches_profiles_and_shows_a_tray_icon` | your panel |
 | `--filter` (and the old name `--debounce`) | done | `tests/vm/filter_vm.py` | your mouse |
 | `--light RRGGBB [%]` (was `python -m clickwell.hyperx`) | done | VM | your mouse |
@@ -59,7 +59,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 | Left-handed, middle click with two buttons, remaps, press-a-button | Buttons page, also by clicking the drawing | remaps: window test; press-a-button needs a real mouse |
 | Lighting: colour, brightness, on/off, wallpaper, effects, power profile | Light page, first | window test |
 | DPI, report rate, buttons stored in the mouse | Pointer and Buttons pages | DPI and rate: window test; buttons: `ratbag_writes_then_commits` |
-| Debounce, double-click time, click-lock, click test | Clicks page | debounce: window test; `double_click_time_keeps_the_rest_of_the_file`, `clicks_are_counted` |
+| Debounce, double-click time, click-lock, click test | Clicks page | click modes, time and click test: window test; `double_click_time_keeps_the_rest_of_the_file`, `clicks_are_counted` |
 | Profiles, Gaming mode, background mode | Profiles page | window test |
 | Test tab: report rate, jitter, graph | Tools page | maths: `report_rate_maths_matches`; reading a mouse is only written |
 | Calculator tab | Tools page | `sensitivity_maths_matches`, window test |
@@ -72,8 +72,12 @@ frames are drawn (none while nothing changes). No screen reader was used.
 
 ## Different on purpose
 
-- Debounce is a switch, "Stop accidental double clicks" (12 ms at first), with a slider from 5 to 80 ms.
-  In settings.json 0 is still off and everything else on.
+- Debounce is one switch for all mice, "Single clicks" (30 ms at first, slider from 5 to 300 ms) or "Butterfly"
+  (every press passes; `t_butterfly_clicks_all_arrive` in the VM counts them through the real libinput).
+  Only the user changes it, in the window or with `--click-mode`; profiles can't. In settings.json `debounce_ms`
+  is the time as before; butterfly is 0 there plus `butterfly` and `debounce_kept`, which Python ignores.
+  0 without that is off, as before: the desktop's own 25 ms apply. The window doesn't offer that state, `--click-mode off` does.
+- The click test shows for each press how long the button was up and whether it passed, from the filter itself.
 - Debounce: Python passes a release at once, so a worn contact that opens in the middle of a click still
   gives two clicks and ends drags (its VM test fails). Here a press within the chosen time (at least 15 ms)
   of the button opening is no new click; only if it is then held for 250 ms it counts, as a drag. A button

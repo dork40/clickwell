@@ -15,9 +15,12 @@
 //! The first gap in the middle of a click thus still ends it for apps, but doesn't start another.
 //! With no time chosen (the filter runs for other reasons) a press waits as long as libinput would
 //! make it wait, and counts if the button is still down then.
+//!
+//! In butterfly mode none of this happens: two fingers taking turns on one button open it for only a
+//! few ms, just like a worn switch, so there every edge goes through as it comes.
 
 use crate::pyjson::Map;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 /// BTN_LEFT .. BTN_TASK
 pub const BUTTONS: std::ops::Range<u16> = 0x110..0x118;
@@ -79,23 +82,61 @@ impl Button {
     }
 }
 
+/// What became of a press.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Click {
+    pub at: f64,
+    /// How long the button had been up.
+    pub gap: Option<f64>,
+    pub passed: bool,
+}
+
+/// The last ones are enough: the window looks several times a second.
+const REMEMBERED: usize = 12;
+
+fn remember(all: &mut VecDeque<Click>, at: f64, gap: Option<f64>, passed: bool) {
+    if all.len() == REMEMBERED {
+        all.pop_front();
+    }
+    all.push_back(Click { at, gap, passed });
+}
+
 #[derive(Default)]
 pub struct Debounce {
     time: f64,
+    /// Butterfly: every edge passes.
+    every: bool,
     buttons: BTreeMap<u16, Button>,
+    pub recent: VecDeque<Click>,
     /// How long the contact was open in the last bounce that was stopped, in seconds.
     pub last_gap: Option<f64>,
 }
 
 impl Debounce {
-    /// Edges already waiting keep the time they were given.
-    pub fn set_ms(&mut self, ms: i64) {
+    /// Edges already waiting keep the time they were given. When everything is to pass from now on they
+    /// can't wait any longer: returns them.
+    pub fn set(&mut self, ms: i64, every: bool, now: f64) -> Vec<(u16, i32)> {
         self.time = ms.max(0) as f64 / 1000.0;
+        self.every = every;
+        if every { self.settle(|_| true, now) } else { vec![] }
     }
 
     /// A physical edge in; the value to send now, or None to hold it back.
     pub fn feed(&mut self, code: u16, value: i32, now: f64) -> Option<i32> {
         let b = self.buttons.entry(code).or_default();
+        if self.every {
+            if (value != 0) == b.down {
+                return None;
+            }
+            b.down = value != 0;
+            if b.down {
+                remember(&mut self.recent, now, b.opened.map(|t| now - t), true);
+                (b.closed, b.pressed, b.gap) = (now, Some(now), None);
+            } else {
+                (b.opened, b.released) = (Some(now), Some(now));
+            }
+            return Some(value);
+        }
         if value != 0 {
             let gap = b.opened.map(|t| now - t);
             b.closed = now;
@@ -105,6 +146,7 @@ impl Debounce {
             if b.down {
                 if b.due.take().is_some() {
                     self.last_gap = gap;
+                    remember(&mut self.recent, now, gap, false);
                 }
                 return None;
             }
@@ -117,6 +159,7 @@ impl Debounce {
                 return None;
             }
             b.press(now);
+            remember(&mut self.recent, now, gap, true);
             return Some(value);
         }
         b.learn(now);
@@ -124,6 +167,7 @@ impl Debounce {
         if !b.down {
             if b.due.take().is_some() {
                 self.last_gap = before.map(|t| b.closed - t);
+                remember(&mut self.recent, b.closed, self.last_gap, false);
             }
             return None;
         }
@@ -139,9 +183,13 @@ impl Debounce {
 
     /// Edges to send because their time is up.
     pub fn expire(&mut self, now: f64) -> Vec<(u16, i32)> {
+        self.settle(|due| now >= due, now)
+    }
+
+    fn settle(&mut self, which: impl Fn(f64) -> bool, now: f64) -> Vec<(u16, i32)> {
         let mut out = vec![];
         for (&code, b) in &mut self.buttons {
-            if b.due.is_some_and(|t| now >= t) {
+            if b.due.is_some_and(&which) {
                 b.due = None;
                 if b.down {
                     b.down = false;
@@ -149,6 +197,7 @@ impl Debounce {
                 } else {
                     b.learn(now);
                     b.press(b.closed);
+                    remember(&mut self.recent, b.closed, b.opened.map(|t| b.closed - t), true);
                 }
                 out.push((code, i32::from(b.down)));
             }
@@ -218,12 +267,14 @@ pub fn norm(name: &str) -> String {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Rules {
     pub debounce_ms: i64,
+    /// Butterfly: every press passes, whatever the time says.
+    pub every: bool,
     pub click_lock_ms: i64,
     pub remap: Map,
 }
 
 impl Rules {
     pub fn any(&self) -> bool {
-        self.debounce_ms != 0 || self.click_lock_ms != 0 || !self.remap.is_empty()
+        self.every || self.debounce_ms != 0 || self.click_lock_ms != 0 || !self.remap.is_empty()
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! speed -1..1, accel "flat"|"adaptive", natural, left_handed, middle_emu, scroll 0.1..3,
-//! debounce_ms, click_lock_ms, remap {"BTN_SIDE": {"type": ...}}
+//! debounce_ms, debounce_kept and butterfly (see clickmode.rs), click_lock_ms, remap {"BTN_SIDE": {"type": ...}}
 //! ```
 
 use crate::ctx::Ctx;

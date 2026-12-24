@@ -49,6 +49,16 @@ impl Lock {
     }
 }
 
+/// One press, for the click test.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Click {
+    /// Time of day, in seconds.
+    pub at: f64,
+    /// How long the button had been up before it.
+    pub gap_ms: Option<f64>,
+    pub passed: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Mouse {
     pub name: String,
@@ -65,6 +75,10 @@ pub struct Mouse {
     pub last_gap_ms: Option<f64>,
     /// How long releases wait, because the switch also opens in the middle of clicks. 0: not.
     pub hold_ms: f64,
+    /// Butterfly: every press passes.
+    pub every: bool,
+    /// The last presses.
+    pub recent: Vec<Click>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -75,14 +89,17 @@ pub struct Status {
 
 impl Status {
     pub fn json(&self) -> Value {
+        let click = |c: &Click| json!([c.at, c.gap_ms, c.passed]);
         let mice = self.mice.iter().map(|m| {
             json!({"name": m.name, "held": m.held, "debounce_ms": m.debounce_ms, "clicks": m.clicks,
-                   "passed": m.passed, "stopped": m.stopped, "last_gap_ms": m.last_gap_ms, "hold_ms": m.hold_ms})
+                   "passed": m.passed, "stopped": m.stopped, "last_gap_ms": m.last_gap_ms, "hold_ms": m.hold_ms,
+                   "every": m.every, "recent": m.recent.iter().map(click).collect::<Vec<_>>()})
         });
         json!({"mice": mice.collect::<Vec<_>>(), "error": self.error})
     }
 
     fn from_map(m: &Map) -> Status {
+        let click = |c: &Value| Some(Click { at: c[0].as_f64()?, gap_ms: c[1].as_f64(), passed: c[2].as_bool()? });
         let mouse = |v: &Value| {
             let n = |k: &str| int(v.get(k));
             Mouse {
@@ -94,6 +111,8 @@ impl Status {
                 stopped: n("stopped") as u64,
                 last_gap_ms: v["last_gap_ms"].as_f64(),
                 hold_ms: v["hold_ms"].as_f64().unwrap_or(0.0),
+                every: truthy(v.get("every")),
+                recent: v["recent"].as_array().into_iter().flatten().filter_map(click).collect(),
             }
         };
         let mice = m.get("mice").and_then(Value::as_array).into_iter().flatten().map(mouse).collect();

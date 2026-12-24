@@ -1,8 +1,9 @@
-//! The switch against accidental double clicks, click test, double-click time and click-lock.
+//! What a press counts as (single clicks or butterfly), click test, double-click time and click-lock.
 
 use crate::ui::{News, Ui};
 use crate::widgets::*;
 use adw::prelude::*;
+use clickwell_core::clickmode::{Mode, USUAL_MS};
 use clickwell_core::dblclick::{self, InUse};
 use clickwell_core::pyjson::int;
 use clickwell_core::status::{self, Mouse, Status};
@@ -11,23 +12,28 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// Counts clicks: time between two, clicks in the last second, the best second.
+/// Counts clicks: how long the button was up before each, clicks in the last second, the best second.
 #[derive(Default)]
 pub struct Counter {
     recent: Vec<Instant>,
-    last: Option<Instant>,
+    /// When it was let go.
+    up: Option<Instant>,
     pub best: usize,
     pub total: usize,
 }
 
 impl Counter {
-    /// The gap to the click before, if that wasn't long ago.
+    pub fn let_go(&mut self, now: Instant) {
+        self.up = Some(now);
+    }
+
+    /// How long the button was up, if that is known.
     pub fn click(&mut self, now: Instant) -> Option<Duration> {
         self.total += 1;
         self.per_second(now);
         self.recent.push(now);
         self.best = self.best.max(self.recent.len());
-        self.last.replace(now).map(|l| now - l).filter(|g| *g <= Duration::from_secs(2))
+        self.up.take().map(|t| now - t)
     }
 
     pub fn per_second(&mut self, now: Instant) -> usize {
@@ -53,12 +59,37 @@ fn sum(s: &Status) -> Mouse {
     all
 }
 
-/// How long the switch at the top starts with, and what its slider offers. Never 0: off is what
-/// the switch is for.
-const USUAL_MS: f64 = 12.0;
-const RANGE: (f64, f64, f64) = (5.0, 80.0, 1.0);
+/// What the slider for single clicks offers.
+const RANGE: (f64, f64, f64) = (5.0, 300.0, 1.0);
+/// From here on the button is up for longer than between the two clicks of an ordinary double-click.
+const BLOCKS_DOUBLES: f64 = 100.0;
 
-/// Whether accidental double clicks are being stopped, in words.
+/// One press in the click test.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Press {
+    /// How long the button was up before it.
+    gap_ms: Option<f64>,
+    passed: bool,
+}
+
+impl Press {
+    fn say(self) -> String {
+        let what = if self.passed { "passed" } else { "blocked" };
+        match self.gap_ms {
+            Some(g) if g < 2000.0 => format!("{g:.0} ms, {what}"),
+            _ => format!("First click {what}"),
+        }
+    }
+}
+
+/// The newest press large, the four before it small.
+fn presses(all: &[Press]) -> (String, String) {
+    let newest = all.last().map_or("Click here".into(), |p| p.say());
+    let before: Vec<_> = all.iter().rev().skip(1).take(4).map(|p| p.say()).collect();
+    (newest, if before.is_empty() { String::new() } else { format!("Before that: {}", before.join("  ·  ")) })
+}
+
+/// Whether the chosen mode works, in words.
 #[derive(Debug, PartialEq, Default)]
 struct Report {
     /// Extra clicks blocked, once it works.
@@ -72,11 +103,11 @@ fn say(text: &str) -> Report {
     Report { text: text.into(), ..Report::default() }
 }
 
-/// `on`: the switch. `waiting`: the filter doesn't have the newest settings yet.
-fn report(on: bool, waiting: bool, running: Option<&Status>, why_not: Option<&str>) -> Report {
+/// `waiting`: the filter doesn't have the newest settings yet.
+fn report(mode: Mode, waiting: bool, running: Option<&Status>, why_not: Option<&str>) -> Report {
     let wrong = |w: &str| Report { bad: true, ..say(&format!("Not working: {w}")) };
-    if !on {
-        return say("Off. Turn it on if one press sometimes counts as two clicks.");
+    if mode == Mode::Off {
+        return say("Neither is on. Your desktop decides: it drops a press that comes within about 25 ms.");
     }
     let Some(s) = running else {
         return match why_not {
@@ -87,7 +118,12 @@ fn report(on: bool, waiting: bool, running: Option<&Status>, why_not: Option<&st
     if let Some(e) = &s.error {
         return wrong(&format!("{e}. The health check in the menu may fix it."));
     }
-    let mine: Vec<Mouse> = s.mice.iter().filter(|m| m.debounce_ms > 0).cloned().collect();
+    let mine: Vec<Mouse> = s
+        .mice
+        .iter()
+        .filter(|m| if mode == Mode::Butterfly { m.every } else { !m.every && m.debounce_ms > 0 })
+        .cloned()
+        .collect();
     if mine.is_empty() {
         return match why_not {
             Some(_) if !waiting => wrong("no mouse it can read. The health check in the menu may fix it."),
@@ -96,6 +132,9 @@ fn report(on: bool, waiting: bool, running: Option<&Status>, why_not: Option<&st
     }
     if mine.iter().any(|m| !m.held) {
         return say("Turning on… It starts once no mouse button is held.");
+    }
+    if mode == Mode::Butterfly {
+        return say("On. Every press goes straight through.");
     }
     let all = sum(&Status { mice: mine, error: None });
     let count = match (all.clicks, all.stopped) {
@@ -126,6 +165,8 @@ struct Numbers {
     now: Rc<RefCell<Option<Status>>>,
     /// Clicks, passed and stopped when the test began.
     start: Rc<Cell<Option<(u64, u64, u64)>>>,
+    /// Time of day of the last press before the test.
+    since: Rc<Cell<f64>>,
     why_not: Rc<RefCell<Option<String>>>,
     /// Looks since the filter was last fine.
     missed: Rc<Cell<u32>>,
@@ -151,7 +192,7 @@ impl Numbers {
             self.why_not.replace(None);
         } else {
             self.missed.set(self.missed.get() + 1);
-            if self.missed.get().is_multiple_of(12) {
+            if self.missed.get().is_multiple_of(30) {
                 // three seconds are enough to start; now ask what is wrong
                 let slot = self.why_not.clone();
                 ui.in_background(status::why_not, move |_, w| drop(slot.replace(Some(w))));
@@ -160,16 +201,30 @@ impl Numbers {
         self.tell();
     }
 
+    /// Count from now on.
+    fn begin(&self, ui: &Rc<Ui>) {
+        self.start.set(None);
+        self.look(ui);
+    }
+
+    /// The filter's presses since the test began, or None if it has no mouse.
+    fn presses(&self) -> Option<Vec<Press>> {
+        let now = self.now.borrow();
+        let s = now.as_ref().filter(|s| s.mice.iter().any(|m| m.held))?;
+        let mut all: Vec<_> = s.mice.iter().flat_map(|m| &m.recent).filter(|c| c.at > self.since.get()).collect();
+        all.sort_by(|a, b| a.at.total_cmp(&b.at));
+        Some(all.iter().map(|c| Press { gap_ms: c.gap_ms, passed: c.passed }).collect())
+    }
+
     fn follow(&self, ui: &Rc<Ui>) {
         let (me, on) = (self.clone(), Rc::new(Cell::new(false)));
         ui.on_news(move |ui, n| {
             if n != News::Page || ui.page.get() != "clicks" || on.replace(true) {
                 return;
             }
-            me.start.set(None);
-            me.look(ui);
+            me.begin(ui);
             let (me, on, ui) = (me.clone(), on.clone(), Rc::downgrade(ui));
-            glib::timeout_add_local(Duration::from_millis(250), move || match ui.upgrade() {
+            glib::timeout_add_local(Duration::from_millis(100), move || match ui.upgrade() {
                 Some(ui) if ui.page.get() == "clicks" && ui.window.is_visible() => {
                     if !ui.window.is_suspended() {
                         me.look(&ui);
@@ -190,10 +245,15 @@ fn pad(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
     let sec = section("Click test", "", Some(again.upcast_ref()));
     let gap = gtk::Label::builder().label("Click here").css_classes(["cw-big"]).build();
     let hint = gtk::Label::builder()
-        .label("Or on the drawing. Shows the time between clicks.")
         .css_classes(["cw-dim", "cw-small"])
         .wrap(true)
         .justify(gtk::Justification::Center)
+        .build();
+    let earlier = gtk::Label::builder()
+        .css_classes(["cw-number", "cw-small"])
+        .wrap(true)
+        .justify(gtk::Justification::Center)
+        .visible(false)
         .build();
     let stat = || gtk::Label::builder().css_classes(["cw-number"]).build();
     let (cps, best, total) = (stat(), stat(), stat());
@@ -206,6 +266,7 @@ fn pad(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
     b.set_margin_top(16);
     b.set_margin_bottom(16);
     b.append(&gap);
+    b.append(&earlier);
     b.append(&hint);
     b.append(&stats);
     // the same clicks before and after the filter
@@ -229,6 +290,17 @@ fn pad(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
 
     let counter: Rc<RefCell<Counter>> = Rc::default();
     let running: Rc<Cell<bool>> = Rc::default();
+    // without the filter: what arrives here. Nothing is blocked then, at least not by Clickwell
+    let own: Rc<RefCell<Vec<Press>>> = Rc::default();
+    let show = {
+        let (n, own) = (numbers.clone(), own.clone());
+        Rc::new(move || {
+            let (newest, before) = presses(&n.presses().unwrap_or_else(|| own.borrow().clone()));
+            gap.set_label(&newest);
+            earlier.set_visible(!before.is_empty());
+            earlier.set_label(&before);
+        })
+    };
     let refresh = {
         let (c, cps, best, total) = (counter.clone(), cps, best, total);
         Rc::new(move || {
@@ -241,20 +313,32 @@ fn pad(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
         })
     };
     refresh();
-    let (c, r, g, n) = (counter.clone(), refresh.clone(), gap.clone(), numbers.clone());
+    let (c, r, o, n, me) = (counter.clone(), refresh.clone(), own.clone(), numbers.clone(), ui.clone());
     again.connect_clicked(move |_| {
         c.take();
+        o.take();
         r();
-        g.set_label("Click here");
-        n.start.set(None);
-        n.tell();
+        n.begin(&me);
     });
-    let n = numbers.clone();
+    let (n, me, sh) = (numbers.clone(), ui.clone(), show.clone());
     numbers.watch(move || {
+        let time = me.click_time().max(15); // shorter than any finger is never a new click
+        hint.set_label(&match (me.click_mode(), n.presses().is_some()) {
+            (Mode::Single, true) => format!("Or on the drawing. Less than {time} ms after letting go is blocked."),
+            (Mode::Butterfly, true) => "Or on the drawing. Nothing is blocked.".into(),
+            _ => "Or on the drawing. Shows how long the button was up.".into(),
+        });
         let Some(now) = n.now.borrow().as_ref().map(sum) else {
             n.start.set(None);
+            sh();
             return versus.set_visible(false);
         };
+        if n.start.get().is_none() {
+            let last =
+                n.now.borrow().iter().flat_map(|s| &s.mice).flat_map(|m| &m.recent).map(|c| c.at).fold(0.0, f64::max);
+            n.since.set(last);
+        }
+        sh();
         let numbers = (now.clicks, now.passed, now.stopped);
         let mut from = n.start.get().unwrap_or(numbers);
         if from.0 > numbers.0 {
@@ -265,11 +349,16 @@ fn pad(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
         versus.set_visible(true);
         versus.set_label(&format!("From the mouse {raw}   Passed on {passed}   Blocked {stopped}"));
     });
+    let c = counter.clone();
     let hit = Rc::new(move || {
-        match counter.borrow_mut().click(Instant::now()) {
-            Some(g) => gap.set_label(&format!("{} ms", g.as_millis())),
-            None => gap.set_label("Click again"),
+        let gap_ms = c.borrow_mut().click(Instant::now()).map(|g| g.as_secs_f64() * 1000.0);
+        let mut all = own.borrow_mut();
+        all.push(Press { gap_ms, passed: true });
+        if all.len() > 5 {
+            all.remove(0);
         }
+        drop(all);
+        show();
         refresh();
         if !running.replace(true) {
             // count down again after the last click, then stop waking up
@@ -289,6 +378,8 @@ fn pad(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
         me.mouse.ripple();
         h();
     });
+    let c = counter.clone();
+    click.connect_released(move |_, _, _, _| c.borrow_mut().let_go(Instant::now()));
     pad.add_controller(click);
     let key = gtk::EventControllerKey::new();
     let (me, h) = (ui.clone(), hit.clone());
@@ -300,6 +391,8 @@ fn pad(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
         }
         glib::Propagation::Proceed
     });
+    let c = counter.clone();
+    key.connect_key_released(move |_, _, _, _| c.borrow_mut().let_go(Instant::now()));
     pad.add_controller(key);
     let click = gtk::GestureClick::builder().button(0).build();
     let me = ui.clone();
@@ -308,6 +401,7 @@ fn pad(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
             hit();
         }
     });
+    click.connect_released(move |_, _, _, _| counter.borrow_mut().let_go(Instant::now()));
     ui.mouse.add_controller(click);
     sec
 }
@@ -452,12 +546,29 @@ fn double_click(ui: &Rc<Ui>) -> gtk::Box {
     sec
 }
 
-/// The switch at the top: one press is one click.
-fn stopper(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
-    let on = gtk::Switch::new();
-    name(&on, "Stop accidental double clicks");
-    let about = "For a mouse that clicks twice when you press once. Double-clicking on purpose still works.";
-    let sec = section("Stop accidental double clicks", about, Some(on.upcast_ref()));
+fn mode_tile(title: &str, about: &str) -> gtk::ToggleButton {
+    let c = column(3);
+    c.append(&label(title, &[]));
+    let about = dim(about);
+    about.set_width_chars(12);
+    c.append(&about);
+    let b = gtk::ToggleButton::builder().css_classes(["cw-effect", "cw-mode"]).child(&c).hexpand(true).build();
+    name(&b, title);
+    b
+}
+
+/// The switch at the top: what one press counts as.
+fn modes(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
+    let sec = section("What one press counts as", "For all mice. Only you change it: no game or profile does.", None);
+    let single = mode_tile("Single clicks", "One press is one click, even if the button bounces.");
+    let butterfly = mode_tile("Butterfly", "Every press is a click, as fast as two fingers can.");
+    butterfly.set_group(Some(&single));
+    let both = line(10);
+    both.set_homogeneous(true);
+    both.append(&single);
+    both.append(&butterfly);
+    sec.append(&both);
+
     let blocked = label("", &["cw-big"]);
     let what = label("", &["cw-dim"]);
     what.set_wrap(false);
@@ -470,26 +581,29 @@ fn stopper(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
     let state = label("", &["cw-small"]);
     let card = column(2);
     card.add_css_class("cw-block");
+    card.set_margin_top(10);
     card.append(&count);
     card.append(&state);
     sec.append(&card);
 
-    let about =
-        "Raise it if extra clicks still get through. Too high, and fast double-clicks on purpose are blocked too.";
+    let about = "Raise it if one press still gives two clicks.";
     let time = Slider::new("Presses this close together are one click", about, RANGE, |v| format!("{v:.0} ms"));
-    time.set(USUAL_MS);
+    time.set(USUAL_MS as f64);
     time.row.set_visible(false);
     time.row.remove_css_class("cw-row");
     time.row.set_margin_top(14);
+    let much = label(
+        "From about 100 ms on, double-clicking on purpose is blocked too, and so is quick clicking.",
+        &["cw-warn", "cw-small"],
+    );
+    much.set_visible(false);
+    time.row.append(&much);
     sec.append(&time.row);
 
-    let (n, me, sw) = (numbers.clone(), ui.clone(), on.clone());
+    let (n, me) = (numbers.clone(), ui.clone());
     numbers.watch(move || {
-        let mut r =
-            report(sw.is_active(), me.filter_changed.get(), n.now.borrow().as_ref(), n.why_not.borrow().as_deref());
-        if !sw.is_active() && me.stops_doubles() {
-            r = say("On for this mouse too, because it is on for all mice.");
-        }
+        let r =
+            report(me.click_mode(), me.filter_changed.get(), n.now.borrow().as_ref(), n.why_not.borrow().as_deref());
         count.set_visible(r.blocked.is_some());
         if let Some(b) = r.blocked {
             blocked.set_label(&b.to_string());
@@ -502,27 +616,30 @@ fn stopper(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
             state.set_css_classes(if r.bad { &["cw-warn", "cw-small"] } else { &["cw-small"] });
         }
     });
-    let push = {
-        let (ui, on, time, n) = (ui.clone(), on.clone(), time.clone(), numbers.clone());
-        Rc::new(move || {
-            time.row.set_visible(on.is_active());
-            let ms = if on.is_active() { time.scale.value().round() as i64 } else { 0 };
-            ui.set("debounce_ms", Some(ms.into()));
-            n.tell();
-        })
-    };
-    let p = push.clone();
-    on.connect_active_notify(move |_| p());
-    time.changed(move |_| push());
+    for (tile, mode) in [(&single, Mode::Single), (&butterfly, Mode::Butterfly)] {
+        let (ui, n) = (ui.clone(), numbers.clone());
+        tile.connect_toggled(move |t| {
+            if t.is_active() && !ui.filling.get() {
+                ui.set_click_mode(mode);
+                n.begin(&ui);
+            }
+        });
+    }
+    let me = ui.clone();
+    time.changed(move |v| {
+        much.set_visible(v >= BLOCKS_DOUBLES);
+        me.set("debounce_ms", Some((v.round() as i64).into()));
+    });
     let n = numbers.clone();
     ui.on_news(move |ui, news| {
         if news == News::Settings {
-            let ms = int(ui.current().get("debounce_ms"));
-            if ms > 0 {
-                time.set(ms as f64);
+            let mode = ui.click_mode();
+            single.set_active(mode == Mode::Single);
+            butterfly.set_active(mode == Mode::Butterfly);
+            time.row.set_visible(mode == Mode::Single);
+            if ui.click_time() > 0 {
+                time.set(ui.click_time() as f64);
             }
-            on.set_active(ms > 0);
-            time.row.set_visible(ms > 0);
             n.tell();
         }
     });
@@ -567,7 +684,7 @@ fn times(ui: &Rc<Ui>) -> gtk::Box {
 
 pub fn build(ui: &Rc<Ui>) -> gtk::Widget {
     let numbers = Numbers::default();
-    let p = page(&[stopper(ui, &numbers).upcast_ref(), pad(ui, &numbers).upcast_ref(), times(ui).upcast_ref()]);
+    let p = page(&[modes(ui, &numbers).upcast_ref(), pad(ui, &numbers).upcast_ref(), times(ui).upcast_ref()]);
     numbers.follow(ui);
     p.upcast()
 }
@@ -581,11 +698,25 @@ mod tests {
         let (mut c, t) = (Counter::default(), Instant::now());
         let ms = |n| t + Duration::from_millis(n);
         assert_eq!(c.click(ms(0)), None);
-        assert_eq!(c.click(ms(40)), Some(Duration::from_millis(40)));
-        assert_eq!(c.click(ms(500)), Some(Duration::from_millis(460)));
+        c.let_go(ms(30));
+        assert_eq!(c.click(ms(40)), Some(Duration::from_millis(10)));
+        c.let_go(ms(100));
+        assert_eq!(c.click(ms(500)), Some(Duration::from_millis(400)));
         assert_eq!((c.per_second(ms(1030)), c.best, c.total), (2, 3, 3));
         assert_eq!(c.per_second(ms(3000)), 0);
         assert_eq!(c.click(ms(3000)), None);
+    }
+
+    #[test]
+    fn the_click_test_says_the_gap_and_what_became_of_each_press() {
+        assert_eq!(presses(&[]), ("Click here".into(), String::new()));
+        let p = |gap_ms, passed| Press { gap_ms, passed };
+        let all = [p(None, true), p(Some(7.4), false), p(Some(119.6), true), p(Some(5000.0), true)];
+        assert_eq!(presses(&all[..1]), ("First click passed".into(), String::new()));
+        assert_eq!(presses(&all[..2]), ("7 ms, blocked".into(), "Before that: First click passed".into()));
+        let (new, before) = presses(&all);
+        assert_eq!(new, "First click passed"); // after a long rest
+        assert_eq!(before, "Before that: 120 ms, passed  ·  7 ms, blocked  ·  First click passed");
     }
 
     #[test]
@@ -601,25 +732,31 @@ mod tests {
         };
         let with = |m: Mouse| Status { mice: vec![m], error: None };
         let good = with(m.clone());
-        let r = report(true, false, Some(&good), None);
+        let r = report(Mode::Single, false, Some(&good), None);
         assert_eq!((r.blocked, r.bad), (Some(2), false));
         assert_eq!(r.text, "On and watching your mouse. 40 clicks so far. The last came after only 4 ms.");
-        let text = |s: &Status| report(true, false, Some(s), None).text;
+        let text = |s: &Status| report(Mode::Single, false, Some(s), None).text;
         assert!(text(&with(Mouse { hold_ms: 13.0, ..m.clone() })).ends_with("releases count 13 ms later."));
         assert!(text(&with(Mouse { stopped: 0, ..m.clone() })).ends_with("40 clicks so far, none of them double."));
         assert!(text(&with(Mouse { clicks: 0, stopped: 0, ..m.clone() })).contains("Click a few times"));
         // switched off is off, whatever the filter still says
-        assert!(report(false, false, Some(&good), Some("no")).text.starts_with("Off."));
-        assert_eq!(report(false, false, Some(&good), None).blocked, None);
+        assert!(report(Mode::Off, false, Some(&good), Some("no")).text.starts_with("Neither is on."));
+        assert_eq!(report(Mode::Off, false, Some(&good), None).blocked, None);
+        // butterfly: only a filter that already lets everything through
+        let every = with(Mouse { every: true, debounce_ms: 0, ..m.clone() });
+        let r = report(Mode::Butterfly, false, Some(&every), None);
+        assert_eq!((r.text.as_str(), r.blocked, r.bad), ("On. Every press goes straight through.", None, false));
+        assert_eq!(report(Mode::Butterfly, false, Some(&good), None), say("Turning on…"));
+        assert_eq!(text(&every), "Turning on…");
         // the filter runs for a remapped button and hasn't heard of the switch yet
         assert_eq!(text(&with(Mouse { debounce_ms: 0, ..m.clone() })), "Turning on…");
         assert!(text(&with(Mouse { held: false, ..m })).starts_with("Turning on…"));
-        assert_eq!(report(true, false, None, None), say("Turning on…"));
-        assert_eq!(report(true, true, None, Some("old")), say("Turning on…"));
-        let r = report(true, false, None, Some("no"));
+        assert_eq!(report(Mode::Single, false, None, None), say("Turning on…"));
+        assert_eq!(report(Mode::Single, true, None, Some("old")), say("Turning on…"));
+        let r = report(Mode::Single, false, None, Some("no"));
         assert_eq!((r.text.as_str(), r.bad), ("Not working: no.", true));
-        assert!(report(true, false, Some(&Status { mice: vec![], error: Some("denied".into()) }), None).bad);
-        assert!(report(true, false, Some(&Status::default()), Some("x")).bad);
+        assert!(report(Mode::Single, false, Some(&Status { mice: vec![], error: Some("denied".into()) }), None).bad);
+        assert!(report(Mode::Single, false, Some(&Status::default()), Some("x")).bad);
     }
 
     #[test]

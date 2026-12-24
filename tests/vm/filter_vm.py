@@ -1,13 +1,13 @@
 #!/usr/bin/python3
 """Click filter tests with real kernel input devices, inside a throwaway virtual machine.
 
-    /usr/bin/python3 tests/vm/filter_vm.py [--python DIR]
+    /usr/bin/python3 tests/vm/filter_vm.py [--python DIR] [--only WORD,WORD]
 
 A uinput mouse made on a normal system is a real mouse to its desktop. So this boots the
 installed kernel in qemu with a tiny in-memory system (Python, python-evdev, the two filters)
 and does everything there; the host never sees a device. Needs qemu, /dev/kvm and a readable
 /boot/vmlinuz-*. Prints one line per check and the measured numbers, for the Rust filter and
-for the Python one.
+for the Python one. With --only just the Rust checks with one of these words in their name.
 """
 import json
 import os
@@ -65,14 +65,17 @@ def host():
             for w in subprocess.run(["ldd", so], capture_output=True, text=True).stdout.split():
                 if w.startswith("/usr/lib/lib"):
                     add(w)
-        ko = next(mods.rglob("uinput.ko*"))
-        out = root / "uinput.ko"
-        out.write_bytes(subprocess.run(["zstd", "-dc", ko], capture_output=True, check=True).stdout
-                        if ko.suffix == ".zst" else ko.read_bytes())
+        for name in ("uinput", "uhid"):
+            ko = next(mods.rglob(name + ".ko*"))
+            (root / (name + ".ko")).write_bytes(subprocess.run(["zstd", "-dc", ko], capture_output=True, check=True).stdout
+                                                if ko.suffix == ".zst" else ko.read_bytes())
+        add("/usr/lib/libinput.so.10")
+        shutil.copytree("/usr/share/libinput", root / "usr/share/libinput")
         add(REPO / "target/vm/release/clickwell-rs")
         shutil.copy2(REPO / "target/vm/release/clickwell-rs", root / "clickwell-rs")
         shutil.copytree(src / "clickwell", root / "py/clickwell", ignore=shutil.ignore_patterns("__pycache__", "icons"))
         shutil.copy2(__file__, root / "vm.py")
+        (root / "only").write_text(sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else "")
         init = root / "init"
         init.write_text("#!/usr/bin/sh\nexport PATH=/usr/bin HOME=/root\nmount -t proc p /proc\nmount -t sysfs s /sys\n"
                         "mount -t devtmpfs d /dev 2>/dev/null\nexec /usr/bin/python3 -B /vm.py --guest\n")
@@ -96,6 +99,67 @@ def host():
 # ------------------------------------------------------------------ inside
 def say(*a):
     print("\n@@", *a, flush=True)
+
+
+class UsbMouse:
+    """A mouse made through /dev/uhid. Unlike a uinput one it isn't virtual to libinput, which debounces
+    it like the real thing."""
+    PHYS = "usb-test/hid"
+    PARTS = bytes.fromhex("05010902a1010901a1000509190129051500250195057501810295017503810105010930093115812"
+                          "57f750895028106c0c0")
+
+    def __init__(self):
+        import struct
+        self.fd = os.open("/dev/uhid", os.O_RDWR)
+        os.write(self.fd, struct.pack("<I128s64s64sHHIIII4096s", 11, b"Hid Mouse", self.PHYS.encode(), b"",
+                                      len(self.PARTS), 3, 0x1234, 0x78, 0, 0, self.PARTS))
+
+    def left(self, down):
+        os.write(self.fd, bytes([12, 0, 0, 0, 3, 0, down, 0, 0]).ljust(4 + 2 + 4096, b"\0"))
+
+    def close(self):
+        os.close(self.fd)
+
+
+def libinput_presses(node, ready, until):
+    """What a desktop gets from this device: [(seconds, pressed)] of its buttons, read with the real
+    libinput. `ready` is called when it listens; ends when `until` is readable."""
+    import ctypes as c
+    import select
+    # libinput asks udev what a device is; without a udev running, this is its answer
+    st = os.stat(node)
+    Path("/run/udev/data").mkdir(parents=True, exist_ok=True)
+    Path(f"/run/udev/data/c{os.major(st.st_rdev)}:{os.minor(st.st_rdev)}").write_text("I:1\nE:ID_INPUT=1\nE:ID_INPUT_MOUSE=1\n")
+    lib = c.CDLL("libinput.so.10")
+    opener = c.CFUNCTYPE(c.c_int, c.c_char_p, c.c_int, c.c_void_p)(lambda p, f, _: os.open(p, f))
+    closer = c.CFUNCTYPE(None, c.c_int, c.c_void_p)(lambda fd, _: os.close(fd))
+
+    class Interface(c.Structure):
+        _fields_ = [("open", type(opener)), ("close", type(closer))]
+    how = Interface(opener, closer)
+    for name, res, args in (("path_create_context", c.c_void_p, [c.c_void_p, c.c_void_p]),
+                            ("path_add_device", c.c_void_p, [c.c_void_p, c.c_char_p]),
+                            ("get_fd", c.c_int, [c.c_void_p]), ("dispatch", c.c_int, [c.c_void_p]),
+                            ("get_event", c.c_void_p, [c.c_void_p]), ("event_get_type", c.c_int, [c.c_void_p]),
+                            ("event_get_pointer_event", c.c_void_p, [c.c_void_p]),
+                            ("event_pointer_get_time_usec", c.c_uint64, [c.c_void_p]),
+                            ("event_pointer_get_button_state", c.c_int, [c.c_void_p]), ("event_destroy", None, [c.c_void_p])):
+        f = getattr(lib, "libinput_" + name)
+        f.restype, f.argtypes = res, args
+    li = lib.libinput_path_create_context(c.byref(how), None)
+    assert lib.libinput_path_add_device(li, node.encode()), "libinput doesn't take " + node
+    lib.libinput_dispatch(li)
+    ready()
+    out, over = [], False
+    while not over:
+        over = until in select.select([lib.libinput_get_fd(li), until], [], [])[0]
+        lib.libinput_dispatch(li)
+        while ev := lib.libinput_get_event(li):
+            if lib.libinput_event_get_type(ev) == 402:       # LIBINPUT_EVENT_POINTER_BUTTON
+                p = lib.libinput_event_get_pointer_event(ev)
+                out.append((lib.libinput_event_pointer_get_time_usec(p) / 1e6, lib.libinput_event_pointer_get_button_state(p)))
+            lib.libinput_event_destroy(ev)
+    return out
 
 
 class Guest:
@@ -271,7 +335,7 @@ class Guest:
         """A healthy switch, at every setting: nothing waits."""
         self.start({"*": {"debounce_ms": 1}})
         d = self.copy()
-        for ms in (1, 12, 25):
+        for ms in (1, 12, 25, 30):
             self.write("settings.json", {"*": {"debounce_ms": ms}})
             time.sleep(0.3)
             calm = self.feel(d, f"healthy switch, {ms} ms", [[(1, 70), (0, 90)]] * 60)
@@ -281,6 +345,140 @@ class Guest:
                 if r[:2] != (0, 0) or r[2] > 3 or r[4] > 3:
                     return False
         return True
+
+    def two_fingers(self, mouse, node, fingers):
+        """Presses sent on one button, given as (a second, ms the button is up in between), and how many of
+        each kind reach a desktop."""
+        (r, w), (stop, end), (ready, go) = os.pipe(), os.pipe(), os.pipe()
+        if os.fork() == 0:
+            try:
+                got = libinput_presses(node, lambda: os.write(go, b"1"), stop)
+            except BaseException as ex:  # noqa: BLE001
+                got = repr(ex)
+                os.write(go, b"1")
+            os.write(w, json.dumps(got).encode())
+            os._exit(0)
+        os.close(w)
+        os.read(ready, 1)
+        time.sleep(0.3)
+        spans, t = [], time.monotonic()
+
+        def edge(down, ms):
+            nonlocal t
+            while (left := t - time.monotonic()) > 0:
+                time.sleep(max(0.0, left - 0.0003))
+            mouse.left(down)
+            t += ms / 1000
+        for rate, up in fingers:
+            start = t
+            for _ in range(self.PRESSES):
+                edge(1, 1000 / rate - up)
+                edge(0, up)
+            t += 0.4
+            spans.append((start - 0.05, t - 0.2))
+        time.sleep(0.5)
+        os.write(end, b"1")
+        with os.fdopen(r) as f:
+            got = json.loads(f.read())
+        os.wait()
+        for fd in (stop, end, ready, go):
+            os.close(fd)
+        if isinstance(got, str):
+            raise RuntimeError(got)
+        self.stuck = sum(1 if v else -1 for _, v in got) != 0
+        return [sum(v == 1 and a <= at < b for at, v in got) for a, b in spans]
+
+    PRESSES = 40
+
+    def t_butterfly_clicks_all_arrive(self):
+        """Two fingers taking turns on one button. Without the filter libinput takes presses that close
+        together for one; in butterfly mode each has to arrive, and none that wasn't made."""
+        if self.which != "rust":
+            return None
+        fingers = [(rate, up) for rate in (15, 20, 25) for up in (5, 10, 20, 30)]
+        mouse, n = UsbMouse(), self.PRESSES
+        try:
+            real = self.node(mouse.PHYS, name="Hid Mouse").path
+            res = {"off": self.two_fingers(mouse, real, fingers)}
+            self.start({"*": {"debounce_ms": 30}})
+            copy = self.copy(name="Hid Mouse").path
+            res["single, 30 ms"] = self.two_fingers(mouse, copy, fingers)
+            self.write("settings.json", {"*": {"debounce_ms": 0, "debounce_kept": 30, "butterfly": True}})
+            time.sleep(0.3)
+            res["butterfly"] = self.two_fingers(mouse, copy, fingers)
+            stuck = self.stuck
+            m = next(m for m in json.loads(Path("/tmp/clickwell-filter").read_text())["mice"] if m["name"] == "Hid Mouse")
+            for mode, got in res.items():
+                say(f"num  {mode}: of {n} presses arrived:",
+                    ", ".join(f"{rate}/s {up} ms up {g}" for (rate, up), g in zip(fingers, got)))
+            all_ = 2 * len(fingers) * n
+            say("     the filter counted", m["clicks"], "passed", m["passed"], "stopped", m["stopped"])
+            # the gaps of 10 ms show that this mouse is treated like a real one
+            return res["butterfly"] == [n] * len(fingers) and not stuck and res["off"][1] < n and m["clicks"] == all_
+        finally:
+            mouse.close()
+
+    def t_butterfly_is_instant(self):
+        if self.which != "rust":
+            return None
+        self.start({"*": {"debounce_ms": 0, "butterfly": True}})
+        d = self.copy()
+        for rate, up in ((15, 5), (20, 10), (25, 5), (25, 30)):
+            r = self.feel(d, f"butterfly, {rate} a second, {up} ms up", [[(1, 1000 / rate - up), (0, up)]] * 80)
+            if r[:2] != (0, 0) or r[2] > 3 or r[4] > 8:
+                return False
+        return True
+
+    def t_the_click_mode_changes_with_a_button_held_and_survives_a_restart(self):
+        if self.which != "rust":
+            return None
+        L, env = 0x110, {**os.environ, "CLICKWELL_NO_SERVICE": "1"}
+        self.start({"*": {"debounce_ms": 45}})
+        d = self.copy()
+
+        def mode(to):
+            t = subprocess.run(["/clickwell-rs", "--click-mode", to], env=env, capture_output=True, text=True).stdout
+            time.sleep(0.15)
+            return t.strip()
+
+        def two(up):
+            """Presses that arrive of two, this far apart."""
+            for v, ms in ((1, 50), (0, up), (1, 50), (0, 150)):
+                self.send(self.fake, (1, L, v))
+                time.sleep(ms / 1000)
+            return self.events(d).count((1, L, 1))
+        first = two(15)
+        self.send(self.fake, (1, L, 1))
+        said = [mode("toggle"), mode("toggle"), mode("toggle")]
+        held = self.events(d)
+        self.send(self.fake, (1, L, 0))
+        after = self.events(d)
+        second = two(15)
+        self.stop()
+        self.proc = subprocess.Popen(["/clickwell-rs", "--filter"], stdout=open("/tmp/log", "w"), stderr=subprocess.STDOUT)
+        d = self.copy()
+        third = two(15)
+        back = mode("single")
+        fourth = two(15)
+        kept = json.loads(Path("/root/.config/clickwell/settings.json").read_text())["*"]
+        say("     said", *said, "| arrived of 2:", first, second, "after a restart", third, "single again", fourth, "|", json.dumps(kept))
+        return said == ["butterfly", "single", "butterfly"] and held == [(1, L, 1)] and after == [(1, L, 0)] \
+            and (first, second, third, fourth) == (1, 2, 2, 1) and back == "single" and kept["debounce_ms"] == 45
+
+    def t_the_longest_time_blocks_a_double_click_on_purpose(self):
+        """And the click test in the window hears about each press."""
+        if self.which != "rust":
+            return None
+        self.start({"*": {"debounce_ms": 80}})
+        d, got = self.copy(), []
+        for ms in (80, 300):
+            self.write("settings.json", {"*": {"debounce_ms": ms}})
+            time.sleep(0.6)
+            self.edges(d, (1, 60), (0, 120), (1, 60), (0, 200))
+            time.sleep(0.2)
+            got.append(json.loads(Path("/tmp/clickwell-filter").read_text())["mice"][0]["recent"][-2:])
+        say("     the window is told:", json.dumps(got))
+        return [[c[2] for c in g] for g in got] == [[True, True], [True, False]] and all(118 < g[1][1] < 125 for g in got)
 
     def t_a_worn_switch_gives_one_click(self):
         """The contact also opens for 7 to 8 ms long after the press: what makes one click count as
@@ -714,7 +912,8 @@ class Guest:
         return pss, idle, wake, (cpu() - c) / 5 * 100
 
     def run(self):
-        for name in [n for n in dir(self) if n.startswith("t_")]:
+        only = [w for w in Path("/only").read_text().split(",") if w]
+        for name in [n for n in dir(self) if n.startswith("t_") and (not only or any(w in n for w in only))]:
             self.fake = self.mouse()
             for old in Path("/root/.config/clickwell").glob("light*"):
                 old.unlink()
@@ -730,6 +929,8 @@ class Guest:
             self.stop(9)
             self.fake.close()
             time.sleep(0.1)
+        if only:
+            return
         self.fake = self.mouse()
         time.sleep(0.2)
         base = self.delay(False)
@@ -747,12 +948,13 @@ class Guest:
 def guest():
     try:
         os.makedirs("/tmp", exist_ok=True)
-        with open("/uinput.ko", "rb") as f:
-            import ctypes
-            libc = ctypes.CDLL(None, use_errno=True)
-            if libc.syscall(313, f.fileno(), b"", 0):     # finit_module
-                say("FAIL rust can't load uinput", os.strerror(ctypes.get_errno()))
-        for which in ("rust", "python"):
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        for name in ("uinput", "uhid"):
+            with open(f"/{name}.ko", "rb") as f:
+                if libc.syscall(313, f.fileno(), b"", 0):     # finit_module
+                    say(f"FAIL rust can't load {name}", os.strerror(ctypes.get_errno()))
+        for which in ("rust",) if Path("/only").read_text() else ("rust", "python"):
             Guest(which).run()
         say("done")
     except BaseException as ex:  # noqa: BLE001

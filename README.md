@@ -76,8 +76,8 @@ build, and a try with a screen reader.
 | Acceleration | on (adaptive) or off (flat, 1:1, good for games) |
 | Scrolling | natural scrolling and scroll speed |
 | Buttons | left-handed, middle click by pressing left + right together |
-| Click debounce | a switch per mouse, 5 to 80 ms, for worn switches that double-click or drop drags |
-| Click test | CPS counter (now + best) and the time between clicks |
+| Single clicks or butterfly | one switch you turn yourself: one press is one click (with a time from 5 to 300 ms), or every press counts |
+| Click test | CPS counter (now + best), and for each press how long the button was up and whether it passed |
 | Lighting | colour, brightness, on/off and effect, for mice with a hardware provider (below) |
 | Performance | DPI and polling rate, where libratbag supports the mouse |
 | Button mapping | stored in the mouse, where libratbag supports it |
@@ -100,9 +100,20 @@ next to it as `*.bak-clickwell` first. Everything else lives in its own file.
 </details>
 
 <details>
-<summary>How the debounce works</summary>
+<summary>Single clicks and butterfly</summary>
 
-The mouse is taken over and its events pass through a virtual copy with the same name. Clicks pass at once.
+The switch is at the top of the *Clicks* page, for all mice. Games, windows and profiles never change it. From a
+terminal or a panel button: `clickwell-rs --click-mode single`, `butterfly` or `toggle`; it prints the new mode.
+
+The mouse is taken over and its events pass through a virtual copy with the same name.
+
+**Butterfly:** every press and release goes through as it comes. With two fingers on one button it can be open
+for only a few ms between presses, and libinput, which handles mice on Linux desktops, takes that for a bouncing
+contact: in a test with 15 to 25 presses a second and 5 to 10 ms in between nearly all of them were lost
+without Clickwell. In this mode all arrived. A mouse may still filter clicks itself; nothing here can
+bring those back.
+
+**Single clicks:** clicks pass at once, too.
 A press that comes too soon after the button opened (the time you set, at least 15 ms) isn't a new click. If you
 then hold it for 250 ms it counts after all, as a drag. A button that has been seen opening in the middle
 of a click also has its releases wait a little, at most 15 ms, so drags survive.

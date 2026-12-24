@@ -108,6 +108,33 @@ fn commands() {
 }
 
 #[test]
+fn the_click_mode_from_a_panel_button() {
+    let w = World::new();
+    // answers yes to everything, like a systemd that works
+    std::fs::write(w.p("bin/systemctl"), "#!/bin/sh\nexit 0\n").unwrap();
+    w.write("settings.json", "{\"*\": {\"speed\": 0.25, \"debounce_ms\": 0}}");
+    let saved = |k: &str| {
+        let t = std::fs::read_to_string(w.p("cfg/clickwell/settings.json")).unwrap();
+        serde_json::from_str::<serde_json::Value>(&t).unwrap()["*"][k].clone()
+    };
+    let mode = |args: &[&str]| w.run(&[&["--click-mode"], args].concat());
+    assert_eq!(mode(&[]), (0, "off\n".into()));
+    assert_eq!(saved("debounce_ms"), 0); // asking changes nothing
+    assert_eq!(mode(&["toggle"]), (0, "butterfly\n".into()));
+    assert_eq!(mode(&["toggle"]), (0, "single\n".into()));
+    assert_eq!(saved("debounce_ms"), 30);
+    assert_eq!(mode(&["toggle"]), (0, "butterfly\n".into()));
+    assert_eq!((saved("debounce_ms"), saved("butterfly"), saved("speed")), (0.into(), true.into(), 0.25.into()));
+    assert_eq!(mode(&[]), (0, "butterfly\n".into()));
+    assert!(w.p("cfg/systemd/user/clickwell-rs-filter.service").exists());
+    assert_eq!(mode(&["butterfly"]), (0, "butterfly\n".into()));
+    assert_eq!(mode(&["single"]), (0, "single\n".into()));
+    assert_eq!(mode(&["off"]), (0, "off\n".into()));
+    assert_eq!(mode(&["gaming"]).0, 2);
+    assert_eq!(mode(&[]), (0, "off\n".into()));
+}
+
+#[test]
 fn settings_travel_in_one_file() {
     let (a, b) = (World::new(), World::new());
     a.write("settings.json", "{\"*\": {\"speed\": 0.25}}");

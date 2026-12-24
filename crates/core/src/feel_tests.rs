@@ -228,7 +228,7 @@ fn feel(f: &mut dyn Filter, h: &Hand, clicks: usize) -> Feel {
 
 fn ours(ms: i64, h: &Hand) -> Feel {
     let mut d = Debounce::default();
-    d.set_ms(ms);
+    d.set(ms, false, 0.0);
     feel(&mut d, h, 4000)
 }
 
@@ -236,7 +236,7 @@ fn ours(ms: i64, h: &Hand) -> Feel {
 fn a_click_on_a_healthy_switch_is_instant() {
     let edges = Hand { ends: (0.5, (0.5, 3.0)), ..CALM }; // bounces at both ends are healthy
     for (name, h) in [("healthy, calm", CALM), ("healthy, 15 a second", FAST), ("healthy, bouncing ends", edges)] {
-        for ms in [0, 1, 12, 25] {
+        for ms in [0, 1, 12, 25, 30] {
             let f = ours(ms, &h);
             f.say(&format!("{name}, {ms} ms"));
             assert_eq!((f.doubles, f.lost), (0, 0));

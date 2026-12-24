@@ -36,7 +36,7 @@ const SIDE: u16 = 0x113;
 const SYN: Event = (0, 0, 0);
 
 fn logic(debounce_ms: i64, click_lock_ms: i64, remap: Value) -> Logic {
-    Logic::new(&Rules { debounce_ms, click_lock_ms, remap: map(remap) })
+    Logic::new(&Rules { debounce_ms, click_lock_ms, remap: map(remap), ..Rules::default() })
 }
 fn feed(l: &mut Logic, e: Event, t: f64) -> Vec<Event> {
     let mut o = vec![];
@@ -166,6 +166,168 @@ fn never_weaker_than_the_desktops_own_debounce() {
     assert_eq!(clicks(5, &[(0, 1), (100, 0), (118, 1), (200, 0)]).0, [(0, 1), (100, 0), (125, 1), (200, 0)]);
 }
 
+fn butterfly() -> Rules {
+    Rules { every: true, ..Rules::default() }
+}
+
+/// Two fingers on one button: 15 to 25 presses a second, the button up for only 5 to 30 ms.
+#[test]
+fn butterfly_passes_every_press_at_once() {
+    for rate in [15, 20, 25] {
+        for up in [1, 5, 10, 20, 30] {
+            let mut l = Logic::new(&butterfly());
+            for i in 0..200 {
+                let t = f64::from(i) / f64::from(rate);
+                assert_eq!(feed(&mut l, (1, LEFT, 1), t), [(1, LEFT, 1)]);
+                assert_eq!(l.deadline(), None);
+                let t = t + 1.0 / f64::from(rate) - f64::from(up) / 1000.0;
+                assert_eq!(feed(&mut l, (1, LEFT, 0), t), [(1, LEFT, 0)]);
+            }
+            assert_eq!((l.clicks, l.passed, l.stopped(), l.deadline()), (200, 200, 0, None), "{rate} {up}");
+        }
+    }
+    // a time of 0 is not the same: that does what the desktop does by itself
+    let (out, l) = clicks(0, &[(0, 1), (40, 0), (50, 1), (60, 0), (100, 1), (140, 0)]);
+    assert_eq!((out.len(), l.stopped()), (4, 1));
+}
+
+#[test]
+fn click_modes_switch_with_a_button_held() {
+    let one = Rules { debounce_ms: 30, ..Rules::default() };
+    // held through both switches: neither lost nor pressed again
+    let (mut l, mut out) = (Logic::new(&one), vec![]);
+    feed(&mut l, (1, LEFT, 1), 1.0);
+    l.update(&one, &butterfly(), 1.1, &mut out);
+    l.update(&butterfly(), &one, 1.2, &mut out);
+    assert_eq!(out, []);
+    assert_eq!(feed(&mut l, (1, LEFT, 0), 1.3), [(1, LEFT, 0)]);
+    // what was held back at that moment is settled the way the button is now
+    feed(&mut l, (1, LEFT, 1), 2.0);
+    assert_eq!(feed(&mut l, (1, LEFT, 0), 2.01), []);
+    l.update(&one, &butterfly(), 2.02, &mut out);
+    assert_eq!(out, [(1, LEFT, 0), SYN]);
+    out.clear();
+    l.update(&butterfly(), &one, 2.03, &mut out);
+    assert_eq!(feed(&mut l, (1, LEFT, 1), 2.032), []); // one press again: this is still the click before
+    l.update(&one, &butterfly(), 2.04, &mut out);
+    assert_eq!(out, [(1, LEFT, 1), SYN]);
+    assert_eq!(feed(&mut l, (1, LEFT, 0), 2.05), [(1, LEFT, 0)]);
+    assert_eq!((l.clicks, l.passed, l.deadline()), (3, 3, None));
+}
+
+/// Whatever is pressed and switched when: no button stays down, and nothing is made up.
+#[test]
+fn switching_modes_at_random_leaves_nothing_stuck() {
+    let one = Rules { debounce_ms: 30, ..Rules::default() };
+    let mut seed = 7u64;
+    let mut dice = |n: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % n
+    };
+    for _ in 0..300 {
+        let (mut l, mut now, mut t, mut held) = (Logic::new(&one), one.clone(), 1.0, false);
+        let (mut out, mut down, mut presses) = (vec![], false, 0);
+        for _ in 0..60 {
+            t += dice(60) as f64 / 1000.0;
+            l.tick(t, &mut out);
+            if dice(4) == 0 {
+                let new = if now == one { butterfly() } else { one.clone() };
+                l.update(&now, &new, t, &mut out);
+                now = new;
+            } else {
+                held = !held;
+                presses += u64::from(held);
+                l.feed((1, LEFT, held.into()), t, &mut out);
+            }
+        }
+        if held {
+            l.feed((1, LEFT, 0), t + 0.01, &mut out);
+        }
+        l.tick(t + 1.0, &mut out);
+        let mut passed = 0;
+        for e in out.iter().filter(|e| e.0 == 1) {
+            assert_ne!(down, e.2 == 1, "the same edge twice");
+            down = e.2 == 1;
+            passed += u64::from(down);
+        }
+        assert!(!down && passed <= presses && l.passed == passed && l.deadline().is_none());
+    }
+}
+
+/// The click test in the window: what became of each press, and how long the button was up before it.
+#[test]
+fn each_press_is_remembered_with_its_gap() {
+    let seen =
+        |l: &Logic| l.recent().map(|c| (c.gap.map(|g| (g * 1000.0).round() as i64), c.passed)).collect::<Vec<_>>();
+    let edges = [(0, 1), (60, 0), (67, 1), (130, 0), (330, 1), (390, 0), (510, 1), (560, 0), (600, 1), (950, 0)];
+    let (_, l) = clicks(80, &edges);
+    // the last one came too soon, but was held: something is being dragged
+    assert_eq!(seen(&l), [(None, true), (Some(7), false), (Some(200), true), (Some(120), true), (Some(40), true)]);
+    let (_, l) = clicks(300, &edges[..8]);
+    assert_eq!(seen(&l), [(None, true), (Some(7), false), (Some(200), false), (Some(120), false)]);
+    let mut l = Logic::new(&butterfly());
+    for i in 0..40 {
+        feed(&mut l, (1, LEFT, 1), f64::from(i) * 0.05);
+        feed(&mut l, (1, LEFT, 0), f64::from(i) * 0.05 + 0.04);
+    }
+    assert!(seen(&l).len() <= 12 && seen(&l).iter().all(|c| *c == (Some(10), true)));
+}
+
+#[test]
+fn the_click_mode_is_one_switch_that_never_loses_the_time() {
+    use clickmode::Mode::{Butterfly, Off, Single};
+    use clickmode::{mode, set_mode};
+    let time = |s: &Map| settings::entry(s, "*").map_or(0, |e| crate::pyjson::int(e.get("debounce_ms")));
+    // off, the way older versions wrote it
+    let mut s = map(json!({"*": {"speed": -0.7, "debounce_ms": 0}}));
+    assert_eq!((mode(&s), filter::wanted(&s)), (Off, false));
+    assert_eq!((clickmode::next(&s), filter::rules_for(&s, "M", "usb-1").every), (Butterfly, false));
+    set_mode(&mut s, Single);
+    assert_eq!((mode(&s), time(&s), clickmode::next(&s)), (Single, 30, Butterfly));
+    settings::entry_mut(&mut s, "*").insert("debounce_ms".into(), 45.into());
+    for _ in 0..3 {
+        set_mode(&mut s, Butterfly);
+        assert_eq!((mode(&s), time(&s), filter::wanted(&s)), (Butterfly, 0, true)); // 0: the Python filter blocks nothing then
+        let r = filter::rules_for(&s, "M", "usb-1");
+        assert_eq!((r.every, r.debounce_ms, r.any()), (true, 0, true));
+        assert!(!filter::rules_for(&s, "Touchpad", "i8042/serio1").any());
+        set_mode(&mut s, Butterfly); // twice changes nothing
+        set_mode(&mut s, Single);
+        assert_eq!((mode(&s), time(&s)), (Single, 45));
+    }
+    assert_eq!(s["*"]["speed"], -0.7);
+    // a time that blocks next to nothing isn't worth bringing back
+    settings::entry_mut(&mut s, "*").insert("debounce_ms".into(), 5.into());
+    set_mode(&mut s, Butterfly);
+    set_mode(&mut s, Single);
+    assert_eq!(time(&s), 30);
+    // a mouse with a time of its own follows the switch too, and keeps that time
+    let mut s = map(json!({"*": {}, "m": {"debounce_ms": 60}}));
+    assert_eq!(mode(&s), Single);
+    set_mode(&mut s, Butterfly);
+    assert_eq!(mode(&s), Butterfly);
+    assert!(filter::rules_for(&s, "M", "usb-1").every && filter::rules_for(&s, "M", "usb-1").debounce_ms == 0);
+    set_mode(&mut s, Single);
+    assert_eq!((filter::rules_for(&s, "M", "usb-1").debounce_ms, time(&s)), (60, 0));
+}
+
+#[test]
+fn a_profile_never_changes_the_click_mode() {
+    let (_d, ctx, _) = temp(&[]);
+    let mut state = map(json!({"*": {"speed": 0.1, "debounce_ms": 45}}));
+    clickmode::set_mode(&mut state, clickmode::Mode::Butterfly);
+    settings::save(&ctx, &state).unwrap();
+    let p = json!({"profiles": {"G": {"classes": ["x"], "settings": {"debounce_ms": 80, "butterfly": false}}}, "manual": null});
+    Profiles::from_map(map(p)).save(&ctx).unwrap();
+    let mut d = Daemon::new(&ctx, Box::new(Unsupported), Box::new(|| None));
+    d.on_focus("x".into());
+    d.toggle_gaming();
+    assert_eq!(settings::load(&ctx), state);
+    let p = Profiles::load(&ctx);
+    let on = crate::profiles::effective(&state, &p, Some("G"));
+    assert_eq!(clickmode::mode(&on), clickmode::Mode::Butterfly);
+}
+
 #[test]
 fn a_remapped_button_is_debounced_too() {
     let mut l = logic(20, 0, json!({"BTN_SIDE": {"type": "button", "code": "BTN_MIDDLE"}}));
@@ -178,7 +340,7 @@ fn a_remapped_button_is_debounced_too() {
 #[test]
 fn settings_change_while_a_button_is_held() {
     let side = |k: &str| json!({"BTN_SIDE": {"type": "key", "keys": k}});
-    let rules = |d, c, r: Value| Rules { debounce_ms: d, click_lock_ms: c, remap: map(r) };
+    let rules = |d, c, r: Value| Rules { debounce_ms: d, click_lock_ms: c, remap: map(r), ..Rules::default() };
     let (a, b) = (rules(5, 300, side("a")), rules(60, 0, side("b")));
     let mut l = Logic::new(&a);
     feed(&mut l, (1, LEFT, 1), 0.0);
@@ -186,14 +348,14 @@ fn settings_change_while_a_button_is_held() {
     assert_eq!(tick(&mut l, 0.6), []); // click-lock keeps it down
     feed(&mut l, (1, SIDE, 1), 1.0);
     let mut out = vec![];
-    l.update(&a, &b, &mut out);
+    l.update(&a, &b, 1.05, &mut out);
     assert_eq!(out, [(1, 30, 0), (1, LEFT, 0), SYN]); // nothing stays behind
     feed(&mut l, (1, SIDE, 0), 1.1);
     tick(&mut l, 1.2);
     assert_eq!(feed(&mut l, (1, SIDE, 1), 1.5), [(1, 48, 1)]);
     // only another time: a held button isn't touched
     let (c, mut out) = (rules(9, 0, side("b")), vec![]);
-    l.update(&b, &c, &mut out);
+    l.update(&b, &c, 1.55, &mut out);
     assert_eq!(out, []);
     assert_eq!(feed(&mut l, (1, SIDE, 0), 1.6), [(1, 48, 0)]);
 }
@@ -825,6 +987,11 @@ fn the_filters_numbers_reach_the_window() {
         stopped: 2,
         last_gap_ms: Some(4.5),
         hold_ms: 13.0,
+        every: true,
+        recent: vec![
+            status::Click { at: 1000.25, gap_ms: None, passed: true },
+            status::Click { at: 1000.5, gap_ms: Some(7.5), passed: false },
+        ],
     };
     let s = status::Status { mice: vec![m], error: Some("no".into()) };
     let b = status::Board::new(&ctx);

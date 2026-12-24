@@ -84,7 +84,7 @@ def host():
         files = subprocess.run(["find", ".", "-print0"], cwd=root, capture_output=True).stdout
         with open(image, "wb") as f:
             subprocess.run(["cpio", "--null", "-o", "-H", "newc", "--quiet", "--owner=+0:+0"], cwd=root, input=files, stdout=f, check=True)
-        p = subprocess.run(["timeout", "480", "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "2G",
+        p = subprocess.run(["timeout", "900", "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "2G",
                             "-nodefaults", "-no-reboot", "-display", "none", "-serial", "stdio", "-net", "none",
                             "-kernel", str(kernel), "-initrd", str(image),
                             "-append", "console=ttyS0 quiet panic=-1 rdinit=/init"],

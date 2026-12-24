@@ -180,7 +180,10 @@ fn way(p: &Progress, held: bool, fresh: bool) -> (String, bool) {
         Progress::Waiting | Progress::Left if fresh => ("Sending it to the mouse…", true),
         Progress::Waiting => ("The mouse gets it when you leave it alone for 20 seconds.", true),
         Progress::Shown => ("On the mouse. It is saved when you leave the mouse alone for 20 seconds.", true),
-        Progress::Storing => ("On the mouse. Saving…", true),
+        Progress::Soon => {
+            ("Switched. Saving it in the mouse right away; the pointer may stop for about a second.", true)
+        }
+        Progress::Storing => ("Saving it in the mouse. The pointer may stop for about a second.", true),
         Progress::Stored => ("Saved in the mouse.", false),
         Progress::Left => ("This colour isn't saved in the mouse yet.", false),
         Progress::Failed(why) => return (format!("Couldn't put the colour in the mouse: {why}."), true),
@@ -203,7 +206,7 @@ fn kept(ui: &Rc<Ui>) -> gtk::Box {
     let (me, c) = (ui.clone(), chosen.clone());
     save.connect_clicked(move |_| {
         c.set(Some(Instant::now()));
-        me.keep_light();
+        me.keep_light(true);
         me.tell(News::Light);
     });
     let look = {
@@ -591,7 +594,9 @@ mod tests {
     fn the_way_of_a_colour_is_said_as_it_is() {
         let say = |p: Progress| way(&p, false, false);
         assert!(say(Progress::Shown).0.starts_with("On the mouse. It is saved when"));
-        assert_eq!(say(Progress::Storing), ("On the mouse. Saving…".into(), true));
+        for p in [Progress::Soon, Progress::Storing] {
+            assert!(say(p.clone()).0.contains("pointer may stop") && say(p).1);
+        }
         assert_eq!(say(Progress::Stored), ("Saved in the mouse.".into(), false));
         assert_eq!(say(Progress::Unknown), (String::new(), false));
         assert!(!say(Progress::Left).1 && way(&Progress::Left, false, true).1);

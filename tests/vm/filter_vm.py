@@ -81,7 +81,7 @@ def host():
         files = subprocess.run(["find", ".", "-print0"], cwd=root, capture_output=True).stdout
         with open(image, "wb") as f:
             subprocess.run(["cpio", "--null", "-o", "-H", "newc", "--quiet", "--owner=+0:+0"], cwd=root, input=files, stdout=f, check=True)
-        p = subprocess.run(["timeout", "420", "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "2G",
+        p = subprocess.run(["timeout", "480", "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "2G",
                             "-nodefaults", "-no-reboot", "-display", "none", "-serial", "stdio", "-net", "none",
                             "-kernel", str(kernel), "-initrd", str(image),
                             "-append", "console=ttyS0 quiet panic=-1 rdinit=/init"],
@@ -501,6 +501,42 @@ class Guest:
                 and once(both) == some[:1] + blue and once(all_) == some[:1] + blue + green \
                 and 18 < rest < 24 and 18 < alone < 24 \
                 and agrees == {"color": "0000ff", "brightness": 50, "effect": "solid"} \
+                and not Path("/root/.config/clickwell/light-unsaved").exists()
+        finally:
+            for p in parts:
+                p.close()
+
+    def t_off_and_on_are_stored_at_once(self):
+        """An "off" that isn't stored comes back on after some seconds. Here even a mouse that never rests
+        gets it stored after two seconds, and a resting one right away."""
+        if self.which != "rust":
+            return None
+        parts, tape = self.haste(), Path("/tmp/wire")
+        light, state = Path("/root/.config/clickwell/lighting.json"), Path("/tmp/clickwell-light-state")
+        env = {**os.environ, "CLICKWELL_TEST_WIRE": str(tape)}
+        self.write("lighting.json", {"color": "ff8000", "brightness": 50, "effect": "solid"})
+
+        def switch(*to, moving):
+            tape.write_text("")
+            state.unlink(missing_ok=True)
+            t = time.monotonic()
+            p = subprocess.Popen(["/clickwell-rs", "--light", *to], env=env)
+            while time.monotonic() - t < 8 and not (state.exists() and '"stored"' in state.read_text()):
+                if moving:
+                    self.send(parts[0], (2, 0, 1))
+                time.sleep(0.005)
+            took = time.monotonic() - t
+            p.wait()
+            time.sleep(0.3)
+            return took, tape.read_text().split(), json.loads(light.read_text())["effect"]
+        try:
+            res = [switch(*to, moving=m) for m in (True, False) for to in (["off"], ["ff8000", "50"])]
+            say("     stored after", ", ".join(f"{r[0]:.2f}" for r in res), "s (moving off, on; resting off, on)")
+            want = [([f"show:{c}", f"store:{c}", f"show:{c}"], e) for c, e in (("000000", "off"), ("804000", "solid"))] * 2
+            seen = [([x for i, x in enumerate(r[1]) if i == 0 or x != r[1][i - 1]], r[2]) for r in res]
+            say("     tape:", *(x for r in res for x in r[1]))
+            return seen == want and all(1.8 < r[0] < 2.6 for r in res[:2]) and all(0.2 < r[0] < 0.8 for r in res[2:]) \
+                and json.loads(light.read_text())["color"] == "ff8000" \
                 and not Path("/root/.config/clickwell/light-unsaved").exists()
         finally:
             for p in parts:

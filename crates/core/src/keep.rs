@@ -7,6 +7,10 @@
 //! moves, except that one showing. The process is separate from the window, so closing or killing
 //! the window loses nothing; if it dies too, the note is still there.
 //!
+//! Switching the light off or on is different: it is one deliberate action, and an "off" that comes
+//! back on after some seconds is no off. So that is stored in the first short pause, and after two
+//! seconds at the latest, even if the pointer stops for it once.
+//!
 //! The colour is shown once more just before and after the storing, as part of the same sequence.
 //! While the mouse shows a colour it shouldn't look at the stored one, so neither the old one nor a
 //! half-written one should be seen (assumed: see docs/hyperx-protocol.md).
@@ -36,6 +40,9 @@ const STILL: f64 = 20.0;
 /// Someone who chose again within [`TRYING`] is trying colours out: wait for the last one.
 const SETTLED_AGAIN: f64 = 2.0;
 const TRYING: f64 = 5.0;
+/// Switched off or on: a pause this long is enough, and after [`SWITCH_LATEST`] it doesn't wait for one.
+const SWITCH_STILL: f64 = 0.25;
+const SWITCH_LATEST: f64 = 2.0;
 /// When input devices can't be read, nobody knows whether the mouse moves.
 const BLIND: f64 = 20.0;
 /// While a colour can't be stored yet, show it again this long after the last time, if the mouse
@@ -62,10 +69,11 @@ pub fn queue(ctx: &Ctx, rgb: Rgb) -> std::io::Result<()> {
     write_atomic(&note(ctx), &hex(rgb))
 }
 
-/// The same for a colour somebody just picked, who wants to see it now.
-pub fn choose(ctx: &Ctx, rgb: Rgb) -> std::io::Result<()> {
+/// The same for a colour somebody just picked, who wants to see it now. `switch`: the light was
+/// switched off or on with it, so it is stored at once too.
+pub fn choose(ctx: &Ctx, rgb: Rgb, switch: bool) -> std::io::Result<()> {
     queue(ctx, rgb)?;
-    write_atomic(&asked(ctx), &hex(rgb))?;
+    write_atomic(&asked(ctx), if switch { SWITCH } else { "colour" })?;
     store_soon(ctx);
     Ok(())
 }
@@ -73,6 +81,20 @@ pub fn choose(ctx: &Ctx, rgb: Rgb) -> std::io::Result<()> {
 /// Here while a picked colour hasn't been shown yet.
 fn asked(ctx: &Ctx) -> PathBuf {
     runtime(ctx, "clickwell-light-now")
+}
+
+const SWITCH: &str = "switch";
+
+/// What was asked for since the last look. Moved away before it is read, so that a newer one
+/// written meanwhile isn't lost.
+fn take_ask(ctx: &Ctx) -> Ask {
+    let mine = runtime(ctx, "clickwell-light-taken");
+    if std::fs::rename(asked(ctx), &mine).is_err() {
+        return Ask::Nothing;
+    }
+    let what = std::fs::read_to_string(&mine).unwrap_or_default();
+    let _ = std::fs::remove_file(&mine);
+    if what == SWITCH { Ask::Switch } else { Ask::Colour }
 }
 
 fn trouble(ctx: &Ctx) -> PathBuf {
@@ -116,6 +138,8 @@ pub enum Progress {
     Waiting,
     /// The mouse shows it; storing waits for the mouse to rest.
     Shown,
+    /// Switched off or on: stored within the next two seconds.
+    Soon,
     Storing,
     Stored,
     Failed(String),
@@ -134,6 +158,7 @@ pub fn progress(ctx: &Ctx) -> Progress {
     match text(s.get("stage")) {
         _ if !working(ctx) => Progress::Left,
         "shown" if is(want) => Progress::Shown,
+        "soon" if is(want) => Progress::Soon,
         "storing" if is(want) => Progress::Storing,
         _ => Progress::Waiting,
     }
@@ -150,12 +175,16 @@ fn plays(ctx: &Ctx) -> bool {
     effects::soft_wanted(&effects::load_light(ctx))
 }
 
-fn show(ctx: &Ctx, wire: &mut dyn Wire, rgb: Rgb) {
+fn show(ctx: &Ctx, wire: &mut dyn Wire, rgb: Rgb, soon: bool) {
+    let stage = if soon { "soon" } else { "shown" };
     if plays(ctx) {
+        if soon {
+            tell(ctx, rgb, stage);
+        }
         return;
     }
     match hyperx::show(wire, rgb, 100, true, false) {
-        Ok(()) => tell(ctx, rgb, "shown"),
+        Ok(()) => tell(ctx, rgb, stage),
         Err(e) => drop(write_atomic(&trouble(ctx), &e.to_string())),
     }
 }
@@ -205,6 +234,16 @@ pub enum Step {
     Store,
 }
 
+/// What somebody just asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    Nothing,
+    /// To see this colour.
+    Colour,
+    /// To have the light off, or on again.
+    Switch,
+}
+
 /// Decides, from plain numbers.
 #[derive(Default)]
 pub struct Plan {
@@ -214,6 +253,8 @@ pub struct Plan {
     /// Not the first choice in a row.
     again: bool,
     shown: Option<f64>,
+    /// The light was switched, and the mouse doesn't have that stored yet.
+    switched: bool,
 }
 
 impl Plan {
@@ -222,9 +263,10 @@ impl Plan {
         Plan { again: before, ..Plan::default() }
     }
 
-    /// `asked`: somebody just picked it and wants to see it. `still`: seconds since the mouse was
-    /// last touched, None if that can't be known.
-    pub fn now(&mut self, now: f64, want: Rgb, asked: bool, still: Option<f64>) -> Step {
+    /// `still`: seconds since the mouse was last touched, None if that can't be known.
+    pub fn now(&mut self, now: f64, want: Rgb, ask: Ask, still: Option<f64>) -> Step {
+        let asked = ask != Ask::Nothing;
+        self.switched |= ask == Ask::Switch;
         if self.want.replace(want) != Some(want) || asked {
             self.again |= self.since.is_some_and(|t| now - t < TRYING);
             (self.since, self.shown) = (Some(now), None);
@@ -235,6 +277,10 @@ impl Plan {
             self.shown = Some(now);
             return Step::Show;
         }
+        if self.switched {
+            let paused = still.is_some_and(|s| s >= SWITCH_STILL) && waited >= SWITCH_STILL;
+            return if paused || waited >= SWITCH_LATEST { Step::Store } else { Step::Wait };
+        }
         if quiet && waited >= if self.again { SETTLED_AGAIN } else { SETTLED } {
             return Step::Store;
         }
@@ -243,6 +289,16 @@ impl Plan {
             return Step::Show;
         }
         Step::Wait
+    }
+
+    /// The mouse has it stored.
+    pub fn stored(&mut self) {
+        self.switched = false;
+    }
+
+    /// It is stored within the next two seconds.
+    pub fn soon(&self) -> bool {
+        self.switched
     }
 
     /// Shown so long ago that the mouse may have forgotten it.
@@ -279,17 +335,20 @@ fn work(ctx: &Ctx, wire: &mut dyn Wire, stop: &AtomicBool) -> bool {
     let (mut hand, start, mut failed) = (Hand::on_haste(ctx), Instant::now(), 0);
     while !stop.load(Ordering::Relaxed) {
         // the note is written first, so this order never shows the colour before the last
-        let asked = std::fs::remove_file(asked(ctx)).is_ok();
+        let ask = take_ask(ctx);
         let Some(want) = pending(ctx) else { return true };
         let still = hand.still();
         let now = start.elapsed().as_secs_f64();
         let mut wait = Duration::from_millis(40);
-        match plan.now(now, want, asked, still) {
+        match plan.now(now, want, ask, still) {
             Step::Wait if plan.faded(now) => tell_once(ctx, want, "waiting"),
             Step::Wait => {}
-            Step::Show => show(ctx, wire, want),
+            Step::Show => show(ctx, wire, want, plan.soon()),
             Step::Store => match store(ctx, wire, want) {
-                Ok(()) => println!("clickwell: stored #{} in the mouse", hex(want)),
+                Ok(()) => {
+                    plan.stored();
+                    println!("clickwell: stored #{} in the mouse", hex(want));
+                }
                 Err(e) => {
                     failed += 1;
                     let odd = e.kind() == std::io::ErrorKind::InvalidData;

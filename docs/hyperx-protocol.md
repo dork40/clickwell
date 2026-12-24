@@ -97,6 +97,7 @@ never been seen from NGENUITY, so it isn't done.
 Cost, measured on the real mouse: a transfer takes about 2 ms, 5 ms during a save. So a direct frame is
 about 6 ms and a save 0.6 to 1.4 s, spread evenly over its 208 transfers: there is no single slow
 step to leave out. The pointer was reported to stop during it, so save only while the mouse rests.
+The exception is switching the light off or on: that is saved in the first pause of 0.25 s, or after 2 s.
 
 ## Other traffic seen (not used by Clickwell)
 

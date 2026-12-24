@@ -393,8 +393,11 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
         let t = json!({"color": c, "stage": stage}).to_string();
         std::fs::write(s.ctx.runtime.join("clickwell-light-state"), t).unwrap();
     };
-    for (what, said) in [("shown", "On the mouse. It is saved when you leave"), ("storing", "On the mouse. Saving…")]
-    {
+    for (what, said) in [
+        ("shown", "On the mouse. It is saved when you leave"),
+        ("soon", "Switched. Saving it in the mouse right away; the pointer may stop"),
+        ("storing", "Saving it in the mouse. The pointer may stop"),
+    ] {
         stage("1da9b8", what);
         wait(250).await;
         r.is(texts(&win).contains(said), &format!("the window says when it is {what}"));
@@ -411,6 +414,23 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     );
     r.is(drops[5].has_css_class("chosen"), "the chosen colour is marked");
     s.shot(out, "light-lagoon").await;
+
+    // off and on again are asked for as what they are: stored at once, not after a long rest
+    let ask = s.ctx.runtime.join("clickwell-light-now");
+    let asked = || std::fs::read_to_string(&ask).unwrap_or_default();
+    s.ui.change_light(|l| l.brightness = 75);
+    wait(300).await;
+    r.is(asked() == "colour", "a new brightness can wait");
+    let on = all::<gtk::Switch>(&win).into_iter().find(|w| w.is_active() && w.is_mapped()).unwrap();
+    for (active, rgb) in [(false, (0, 0, 0)), (true, (27, 158, 172))] {
+        on.set_active(active);
+        wait(300).await;
+        let got = (asked(), keep::pending(&s.ctx));
+        r.is(got == ("switch".into(), Some(rgb)), &format!("light on = {active} is stored at once {got:?}"));
+    }
+    std::fs::remove_file(s.ctx.dir().join("light-unsaved")).unwrap();
+    std::fs::remove_file(&ask).unwrap();
+    s.host.take();
 
     // `clickwell-rs --light` in a terminal, or the Python app, while the window is open
     let theirs = r#"{"color": "ff0000", "brightness": 40, "effect": "solid"}"#;

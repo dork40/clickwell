@@ -87,6 +87,8 @@ frames are drawn (none while nothing changes). No screen reader was used.
   mouse for 20 seconds; until then it may go back to the stored colour now and then. Python stores after every pause, also
   while the mouse moves; the pointer stands still for 0.6 to 1.4 s each time. The colour not yet stored is in
   `light-unsaved`, a file Python ignores. One left over is stored by the services, not by opening the window.
+- Switching the light off or on is stored at once: in the first pause of 0.25 s, after 2 s at the latest, even
+  while the mouse moves. The pointer stops for that one time; an "off" that waits would come back on by itself.
 - `--light` also writes lighting.json, and an open window follows that file.
 - Effects and the colour of a profile pause while the mouse is used.
 - After an update the window has the running filter replaced, when no button is held and the mouse rests.

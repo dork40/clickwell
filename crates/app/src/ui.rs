@@ -567,6 +567,7 @@ impl Ui {
 
     fn show_light(self: &Rc<Self>, hw: Hardware) {
         let (map, l) = (self.light.borrow().clone(), self.light_now());
+        let switch = effects::as_light(&effects::stored(self.ctx(), &hw.info)).on != l.on;
         if let Err(e) = effects::store(self.ctx(), &hw.info, &map) {
             self.toast(&format!("Couldn't save the colour: {e}"));
         }
@@ -574,7 +575,7 @@ impl Ui {
             return; // it only changes the mouse when it saves
         }
         if hw.info.native() {
-            return self.keep_light();
+            return self.keep_light(switch);
         }
         let next = self.next_light.clone();
         *next.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
@@ -584,10 +585,11 @@ impl Ui {
         });
     }
 
-    /// Have the HyperX show and store what lighting.json says.
-    pub fn keep_light(&self) {
+    /// Have the HyperX show and store what lighting.json says; right away if the light was switched
+    /// off or on, or if somebody asked for it.
+    pub fn keep_light(&self, switch: bool) {
         let rgb = effects::static_rgb(&effects::load_light(self.ctx()));
-        if let Err(e) = keep::choose(self.ctx(), rgb) {
+        if let Err(e) = keep::choose(self.ctx(), rgb, switch) {
             self.toast(&format!("Couldn't note the colour: {e}"));
         }
     }

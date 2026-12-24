@@ -2,20 +2,71 @@
 
 <img src="data/io.github.dork40.Clickwell.svg" width="96">
 
-# Clickwell
+# Clickwell, written in Rust
 
 Mouse settings for Linux: speed, acceleration, scrolling, buttons, click debounce, and hardware settings
 (RGB, DPI, polling rate, button mapping) on mice supported by libratbag or OpenRGB.
 
-![license](https://img.shields.io/badge/license-MIT-blue) ![gtk](https://img.shields.io/badge/GTK-4-informational)
+![license](https://img.shields.io/badge/license-MIT-blue)
+![Written in Rust, 1.93 or newer](https://img.shields.io/badge/Rust-1.93+-b7410e?logo=rust&logoColor=white)
+![gtk](https://img.shields.io/badge/GTK-4.14+-informational)
+![status: preview](https://img.shields.io/badge/status-preview-orange)
 
-<img src="docs/screenshot.png" width="460">
+<img src="https://raw.githubusercontent.com/dork40/clickwell/main/docs/rust-preview.png" width="640" alt="The window: a drawing of the mouse glowing orange, next to the colour, brightness and effect settings">
 
 </div>
 
+This branch is Clickwell rewritten in Rust. It's a preview: the released Clickwell is still the
+[Python version on `main`](https://github.com/dork40/clickwell), and its files are still in this branch
+too, because the tests compare the two.
+
+## Build and install
+
+You need Rust 1.93 or newer ([rustup.rs](https://rustup.rs)), GTK 4.14 and libadwaita 1.5 with their
+development files. That means Ubuntu 24.04 or newer, a current Fedora, or Arch.
+
+| | |
+|---|---|
+| Arch | `sudo pacman -S --needed git base-devel rust gtk4 libadwaita` |
+| Fedora | `sudo dnf install git gcc gtk4-devel libadwaita-devel` |
+| Debian / Ubuntu | `sudo apt install git build-essential libgtk-4-dev libadwaita-1-dev` |
+
 ```sh
-git clone https://github.com/dork40/clickwell && cd clickwell && ./install.sh
+git clone -b rust https://github.com/dork40/clickwell clickwell-rs && cd clickwell-rs
+packaging/rust/install.sh
 ```
+
+It installs as `clickwell-rs` in `~/.local/bin`, for your user only, next to the normal Clickwell. Both use the
+same settings. To remove it: `packaging/rust/install.sh --uninstall`.
+
+To only build it, or run the tests (they never touch your real mouse or settings):
+
+```sh
+cargo build --release --locked -p clickwell-cli -p clickwell-app
+cargo test --locked -p clickwell-core -p clickwell-cli
+```
+
+## What's in here
+
+| Crate | |
+|---|---|
+| `crates/core` | settings files, desktops, mice, the click filter and the background service |
+| `crates/cli` | `clickwell-rs`: command line and services, without GTK so it stays small |
+| `crates/app` | `clickwell-rs-window`: the window |
+
+[PARITY.md](PARITY.md) lists every feature, the test that covers it, and what differs from Python on purpose.
+Compared with the Python version, measured on 22 December 2026 with the first preview (window: median of 6
+starts on a virtual display with software drawing; click filter: one run in a virtual machine):
+
+| | Python | Rust |
+|---|---|---|
+| Window visible | 496 ms | 227 ms |
+| Window memory | 53 MB | 38 MB |
+| Click filter memory | 24 MB | 2.7 MB |
+| Background service memory | 14.7 MB | 2.1 MB |
+
+Not done yet: real mice other than the HyperX Pulsefire Haste, real desktops other than Hyprland, a Flatpak
+build, and a try with a screen reader.
 
 ## What it does
 
@@ -25,7 +76,7 @@ git clone https://github.com/dork40/clickwell && cd clickwell && ./install.sh
 | Acceleration | on (adaptive) or off (flat, 1:1, good for games) |
 | Scrolling | natural scrolling and scroll speed |
 | Buttons | left-handed, middle click by pressing left + right together |
-| Click debounce | 0–80 ms per mouse, for worn switches that double-click or drop drags |
+| Click debounce | a switch per mouse, 5 to 80 ms, for worn switches that double-click or drop drags |
 | Click test | CPS counter (now + best) and the time between clicks |
 | Lighting | colour, brightness, on/off and effect, for mice with a hardware provider (below) |
 | Performance | DPI and polling rate, where libratbag supports the mouse |
@@ -51,12 +102,13 @@ next to it as `*.bak-clickwell` first. Everything else lives in its own file.
 <details>
 <summary>How the debounce works</summary>
 
-The mouse is taken over and its events pass through a virtual copy with the same name. The first
-press or release of a button goes through straight away, then further changes of that button are
-ignored for the time you set. If the button really did change during that window, the real state
-is sent when it ends, so a button can't get stuck. It runs as the `clickwell-debounce` user
-service and only while at least one mouse has debounce on. If it ever stops, the mouse goes back
-to normal by itself.
+The mouse is taken over and its events pass through a virtual copy with the same name. Clicks pass at once.
+A press that comes too soon after the button opened (the time you set, at least 15 ms) isn't a new click. If you
+then hold it for 250 ms it counts after all, as a drag. A button that has been seen opening in the middle
+of a click also has its releases wait a little, at most 15 ms, so drags survive.
+
+It runs as the `clickwell-rs-filter` user service, only while something needs it, and follows your settings while it
+runs. If it ever stops or hangs, the mouse goes back to normal by itself.
 
 Needs read access to `/dev/input/event*` (the `input` group) and `/dev/uinput`, which most
 desktops already give the logged-in user.
@@ -75,7 +127,7 @@ what the chosen one supports:
 | [libratbag](https://github.com/libratbag/libratbag) (`ratbagd`, D-Bus) | Logitech G/MX (HID++), SteelSeries, Roccat, some Razer, Glorious/Sinowealth, ... — [device list](https://github.com/libratbag/libratbag/tree/master/data/devices) | DPI, polling rate, button mapping, LEDs, written to the mouse |
 | [OpenRGB](https://openrgb.org) (SDK server, port 6742) | hundreds of RGB mice — [device list](https://openrgb.org/devices.html) | colour, brightness, effects |
 
-`install.sh` installs libratbag. OpenRGB is optional (`openrgb` package; it ships its own udev rules,
+Install libratbag yourself if you want it (`libratbag`, or `ratbagd` on Debian and Ubuntu). OpenRGB is optional (`openrgb` package; it ships its own udev rules,
 `60-openrgb.rules`, needed for access without root). If no OpenRGB server is running, Clickwell starts
 a headless one (`openrgb --server --noautoconnect`) and stops it when Clickwell closes. If no
 provider knows your mouse, Clickwell says so; there's no hardware control for it on Linux yet.
@@ -85,9 +137,11 @@ ratbagd starting and listing devices (none supported on the test PC). The librat
 write paths are covered by unit tests against fakes and by emulated devices (see [docs/devices.md](docs/devices.md)),
 not by real Logitech/Razer/SteelSeries mice. Reports welcome.
 
-HyperX protocol: [docs/hyperx-protocol.md](docs/hyperx-protocol.md). `install.sh` adds a udev rule
-(`70-clickwell-hyperx.rules`, `TAG+="uaccess"`); replug once afterwards. From a terminal:
-`python3 -m clickwell.hyperx ff8800 [brightness%]` or `python3 -m clickwell.hyperx off`.
+HyperX protocol: [docs/hyperx-protocol.md](docs/hyperx-protocol.md). The light needs the udev rule
+[70-clickwell-hyperx.rules](data/70-clickwell-hyperx.rules). *Health check* in the menu offers to add it; replug the
+mouse once afterwards. From a terminal: `clickwell-rs --light ff8800 [brightness%]` or `clickwell-rs --light off`.
+A new colour shows at once and is stored in the mouse when you've left it alone for 20 seconds.
+Turning the light off or on is stored right away.
 </details>
 
 ## Battery, backup and health check
@@ -95,20 +149,20 @@ HyperX protocol: [docs/hyperx-protocol.md](docs/hyperx-protocol.md). `install.sh
 - **Battery:** wireless mice (and keyboards) report their charge through the kernel
   (`/sys/class/power_supply/*` with `scope=Device`, e.g. Logitech `hidpp_battery_*`) or UPower.
   Clickwell shows it in the header and warns once when it drops to 20 %.
-  `clickwell --battery` prints every level as JSON.
+  `clickwell-rs --battery` prints every level as JSON.
 - **Export / import:** menu → *Export settings…* writes everything (pointer settings, debounce,
   lighting, hardware, profiles) to one `.clickwell.json`; *Import settings…* checks the file, asks,
-  then merges it per mouse. From a terminal: `clickwell --export FILE`, `clickwell --import FILE [--yes]`.
+  then merges it per mouse. From a terminal: `clickwell-rs --export FILE`, `clickwell-rs --import FILE [--yes]`.
 - **Health check:** menu → *Health check* (also opens by itself on first launch if something is
   missing) lists the pieces Clickwell uses and offers a *Fix* button. Fixes ask for your password with
-  `pkexec` and the command is shown in the tooltip. Terminal version: `clickwell --health`.
+  `pkexec` and the command is shown in the tooltip. Terminal version: `clickwell-rs --health`.
 
 ### Waybar module
 
 ```jsonc
 // ~/.config/waybar/config
 "custom/mouse-battery": {
-    "exec": "clickwell --battery --waybar",
+    "exec": "clickwell-rs --battery --waybar",
     "return-type": "json",
     "interval": 60,
     "format": "{}",
@@ -126,19 +180,13 @@ HyperX protocol: [docs/hyperx-protocol.md](docs/hyperx-protocol.md). `install.sh
 Output is `{"text", "tooltip", "class", "percentage"}`; `class` is `normal`, `charging`, `low`,
 `critical` or `none` (no wireless mouse found, empty text).
 
-## Uninstall
-
-```sh
-./install.sh --uninstall
-```
-
 ## Profiles and background mode
 
 Profiles are named sets of pointer speed, acceleration, scroll speed and (on mice with hardware DPI) DPI.
 Give a profile some app window classes and it switches on while that app has focus (Hyprland and Sway;
 on GNOME/KDE profiles work through the quick toggle only). Turn on **Run in background** to keep switching
-with the window closed: that enables the `clickwell` user service (`clickwell --daemon`), which also shows a
+with the window closed: that enables the `clickwell-rs` user service (`clickwell-rs --daemon`), which also shows a
 tray icon when your panel has one (left click opens Clickwell, right click toggles Gaming mode).
 
-`clickwell --toggle gaming` flips the Gaming quick profile (flat acceleration) and prints 1/0;
-`clickwell --status gaming` prints 1 or 0, handy for panel buttons.
+`clickwell-rs --toggle gaming` flips the Gaming quick profile (flat acceleration) and prints 1/0;
+`clickwell-rs --status gaming` prints 1 or 0, handy for panel buttons.

@@ -52,6 +52,10 @@ measurements here missed it.
 a row make it longer, and whether a save without any frame does the same afterwards. The recording has
 no save in it.
 
+**Confirmed by the owner** on the same mouse the same evening, with the version that sends no frames: picking
+a colour no longer slows the pointer down; the colour "takes a little while, which is fine". That is what
+he felt, not a recording, so small effects of a save on the counts per report remain unmeasured.
+
 So Clickwell sends **no frame for a still colour**: not when it is picked, not again later, and not
 around the save. Until 2026-12-23 it did all three. A software effect (8 frames a second) and a
 profile's own colour (one a second) can't do without frames. They are sent only while the mouse has

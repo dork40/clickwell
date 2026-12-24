@@ -183,3 +183,8 @@ tray icon when your panel has one (left click opens Clickwell, right click toggl
 
 `clickwell --toggle gaming` flips the Gaming quick profile (flat acceleration) and prints 1/0;
 `clickwell --status gaming` prints 1 or 0, handy for panel buttons.
+
+## License
+
+[MIT](LICENSE). In short: free to use, change and fork, without any warranty, and at your own risk.
+See the [disclaimer](DISCLAIMER.md).

@@ -2,6 +2,7 @@
 //! that is held for exactly as long as the filter lives.
 
 use crate::ctx::Ctx;
+use crate::delay::Added;
 use crate::pyjson::{Map, int, text, truthy};
 use crate::settings::{read_map, write_atomic};
 use crate::units::{self, Service};
@@ -79,6 +80,8 @@ pub struct Mouse {
     pub every: bool,
     /// The last presses.
     pub recent: Vec<Click>,
+    /// How long the filter kept what it passed on at once.
+    pub added: Option<Added>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -90,16 +93,22 @@ pub struct Status {
 impl Status {
     pub fn json(&self) -> Value {
         let click = |c: &Click| json!([c.at, c.gap_ms, c.passed]);
+        let added = |a: &Added| json!([a.median, a.p99, a.p999, a.worst, a.reports]);
         let mice = self.mice.iter().map(|m| {
             json!({"name": m.name, "held": m.held, "debounce_ms": m.debounce_ms, "clicks": m.clicks,
                    "passed": m.passed, "stopped": m.stopped, "last_gap_ms": m.last_gap_ms, "hold_ms": m.hold_ms,
-                   "every": m.every, "recent": m.recent.iter().map(click).collect::<Vec<_>>()})
+                   "every": m.every, "recent": m.recent.iter().map(click).collect::<Vec<_>>(),
+                   "added_us": m.added.as_ref().map(added)})
         });
         json!({"mice": mice.collect::<Vec<_>>(), "error": self.error})
     }
 
     fn from_map(m: &Map) -> Status {
         let click = |c: &Value| Some(Click { at: c[0].as_f64()?, gap_ms: c[1].as_f64(), passed: c[2].as_bool()? });
+        let added = |a: &Value| {
+            let n = |i: usize| a[i].as_u64().map(|n| n as u32);
+            Some(Added { median: n(0)?, p99: n(1)?, p999: n(2)?, worst: n(3)?, reports: n(4)? })
+        };
         let mouse = |v: &Value| {
             let n = |k: &str| int(v.get(k));
             Mouse {
@@ -113,6 +122,7 @@ impl Status {
                 hold_ms: v["hold_ms"].as_f64().unwrap_or(0.0),
                 every: truthy(v.get("every")),
                 recent: v["recent"].as_array().into_iter().flatten().filter_map(click).collect(),
+                added: v.get("added_us").and_then(added),
             }
         };
         let mice = m.get("mice").and_then(Value::as_array).into_iter().flatten().map(mouse).collect();

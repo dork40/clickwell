@@ -2,41 +2,37 @@
 //! lighting effect. It takes a mouse over (evdev grab) and passes every event through a virtual
 //! copy of it.
 //!
-//! The mouse always comes back: the kernel drops the grab and removes the copy (releasing its
-//! buttons) when this process ends in any way, and an alarm ends it if it ever hangs.
-//! A mouse is only taken over while none of its buttons is down, so no press loses its release.
+//! The events themselves go through a thread of their own, see input.rs. Everything here may take
+//! its time: settings files, looking for mice, the lighting, commands, the log, the numbers for the
+//! window.
 
 use crate::clickmode::{self, Mode};
 use crate::ctx::Ctx;
-use crate::debounce::{BUTTONS, Click, ClickLock, Debounce, Rules, norm};
+use crate::debounce::{BUTTONS, Click, ClickLock, Debounce, Recent, Rules, norm};
 use crate::devices::native;
 use crate::effects::{self, Player};
 use crate::hyperx;
+use crate::input::{self, Input, Lane, News, Numbers, Order};
 use crate::keep;
 use crate::pyjson::{Map, int};
 use crate::remap::{self, MacroEvent, Out, Remapper};
 use crate::rest::Hand;
 use crate::settings::{self, ALL};
 use crate::status::{self, Board, Status};
-use crate::sys::{self, Looks, VirtualMouse};
-use evdev::raw_stream::RawDevice;
-use evdev::{AbsInfo, EventType, KeyCode};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use crate::sys;
+use evdev::{EventType, KeyCode};
+use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::inotify;
 use std::collections::{BTreeSet, HashSet, VecDeque};
-use std::ffi::CStr;
 use std::io;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::time::{Instant, SystemTime};
+use std::time::SystemTime;
 
 /// The virtual copy's physical path. The Python version uses the same, so neither filters the
 /// other's output.
 pub const PHYS: &str = "clickwell-debounce";
-const PHYS_C: &CStr = c"clickwell-debounce";
-/// The desktop needs a moment to see the copy before the real mouse goes quiet.
-const SETTLE: f64 = 0.2;
 
 // ------------------------------------------------------------------ what to do with which mouse
 
@@ -73,27 +69,30 @@ pub fn needed(state: &Map, light: &Map) -> bool {
 
 // ------------------------------------------------------------------ the logic, without devices
 
-const EV_SYN: u16 = 0;
-const EV_KEY: u16 = 1;
+pub const EV_SYN: u16 = 0;
+pub const EV_KEY: u16 = 1;
 const BTN_LEFT: u16 = 0x110;
 
 /// (type, code, value)
 pub type Event = (u16, u16, i32);
-const SYN: Event = (EV_SYN, 0, 0);
+pub const SYN: Event = (EV_SYN, 0, 0);
 
-/// One mouse: debounce, then click-lock, then remap. Times are seconds on any steady clock.
+/// One mouse: debounce, then click-lock, then remap. Times are seconds on any steady clock. Movement and
+/// clicks allocate nothing (tests/no_allocation.rs); only macros and commands do.
 pub struct Logic {
     debounce: Debounce,
     click_lock: ClickLock,
-    remap: Remapper,
-    /// Buttons held on the real mouse.
-    held: BTreeSet<u16>,
-    /// Everything the virtual mouse is holding down.
-    down: BTreeSet<u16>,
+    pub remap: Remapper,
+    /// Buttons held on the real mouse, in the order of `BUTTONS`.
+    held: [bool; 8],
+    /// Everything the virtual mouse is holding down, sorted.
+    down: Vec<u16>,
+    /// Only used inside `expire` and `update`.
+    late: Vec<(u16, i32)>,
     /// Keys still to be typed, with the time each is due.
     typing: VecDeque<(f64, u16, i32)>,
     /// Commands to start.
-    pub commands: Vec<String>,
+    pub commands: VecDeque<String>,
     /// Presses the switch made, and those passed on.
     pub clicks: u64,
     pub passed: u64,
@@ -102,15 +101,16 @@ pub struct Logic {
 impl Logic {
     pub fn new(r: &Rules) -> Self {
         let mut debounce = Debounce::default();
-        debounce.set(r.debounce_ms, r.every, 0.0);
+        debounce.set(r.debounce_ms, r.every, 0.0, &mut vec![]);
         Logic {
             debounce,
             click_lock: ClickLock::new(r.click_lock_ms.max(0)),
             remap: Remapper::new(&r.remap),
-            held: BTreeSet::new(),
-            down: BTreeSet::new(),
+            held: [false; 8],
+            down: Vec::with_capacity(16),
+            late: Vec::with_capacity(8),
             typing: VecDeque::new(),
-            commands: vec![],
+            commands: VecDeque::new(),
             clicks: 0,
             passed: 0,
         }
@@ -118,8 +118,8 @@ impl Logic {
 
     /// New settings while running. Buttons being held keep working.
     pub fn update(&mut self, old: &Rules, new: &Rules, now: f64, out: &mut Vec<Event>) {
-        let settled = self.debounce.set(new.debounce_ms, new.every, now);
-        self.late(settled, now, out);
+        self.debounce.set(new.debounce_ms, new.every, now, &mut self.late);
+        self.pass_late(now, out);
         if old.remap != new.remap || (self.click_lock.locked && old.click_lock_ms != new.click_lock_ms) {
             self.release(out); // the release of what is down now would go to the wrong place
             self.remap = Remapper::new(&new.remap);
@@ -139,8 +139,13 @@ impl Logic {
     }
 
     /// The last presses, oldest first, and what became of them.
-    pub fn recent(&self) -> impl Iterator<Item = &Click> {
-        self.debounce.recent.iter()
+    pub fn recent(&self) -> Recent {
+        self.debounce.recent
+    }
+
+    /// Is anything still down on the virtual mouse, or about to be typed?
+    pub fn busy(&self) -> bool {
+        !self.down.is_empty() || self.deadline().is_some()
     }
 
     /// How long releases wait, in seconds.
@@ -155,10 +160,8 @@ impl Logic {
             return;
         }
         self.expire(now, out); // what was due before this event comes before it
-        match value {
-            0 => drop(self.held.remove(&code)),
-            _ => self.clicks += u64::from(self.held.insert(code)),
-        }
+        let was = std::mem::replace(&mut self.held[usize::from(code - BUTTONS.start)], value != 0);
+        self.clicks += u64::from(value != 0 && !was);
         let passed = if value == 0 || value == 1 { self.debounce.feed(code, value, now) } else { Some(value) };
         if let Some(v) = passed {
             self.debounced(code, v, now, out);
@@ -166,17 +169,20 @@ impl Logic {
     }
 
     fn expire(&mut self, now: f64, out: &mut Vec<Event>) {
-        let late = self.debounce.expire(now);
-        self.late(late, now, out);
+        self.debounce.expire(now, &mut self.late);
+        self.pass_late(now, out);
     }
 
-    fn late(&mut self, late: Vec<(u16, i32)>, now: f64, out: &mut Vec<Event>) {
-        for &(code, v) in &late {
+    fn pass_late(&mut self, now: f64, out: &mut Vec<Event>) {
+        if self.late.is_empty() {
+            return;
+        }
+        for i in 0..self.late.len() {
+            let (code, v) = self.late[i];
             self.debounced(code, v, now, out);
         }
-        if !late.is_empty() {
-            out.push(SYN);
-        }
+        self.late.clear();
+        out.push(SYN);
     }
 
     fn debounced(&mut self, code: u16, value: i32, now: f64, out: &mut Vec<Event>) {
@@ -185,34 +191,26 @@ impl Logic {
             BTN_LEFT => self.click_lock.feed(value, now),
             _ => Some(value),
         };
-        for o in value.map(|v| self.remap.handle(code, v)).unwrap_or_default() {
-            match o {
-                Out::Emit(c, v) => self.emit(c, v, out),
-                Out::Command(c) => self.commands.push(c),
-                Out::Macro(events) => {
-                    let mut at = self.typing.back().map_or(now, |k| k.0.max(now));
-                    for e in events {
-                        match e {
-                            MacroEvent::Sleep(s) => at += s,
-                            MacroEvent::Key(c, v) => self.typing.push_back((at, c, v)),
-                        }
+        let Some(value) = value else { return };
+        let Logic { remap, down, typing, commands, .. } = self;
+        remap.handle(code, value, |o| match o {
+            Out::Emit(c, v) => emit(down, c, v, out),
+            Out::Command(c) => commands.push_back(c.to_owned()),
+            Out::Macro(events) => {
+                let mut at = typing.back().map_or(now, |k| k.0.max(now));
+                for e in events {
+                    match *e {
+                        MacroEvent::Sleep(s) => at += s,
+                        MacroEvent::Key(c, v) => typing.push_back((at, c, v)),
                     }
                 }
             }
-        }
-    }
-
-    fn emit(&mut self, code: u16, value: i32, out: &mut Vec<Event>) {
-        match value {
-            0 => self.down.remove(&code),
-            _ => self.down.insert(code),
-        };
-        out.push((EV_KEY, code, value));
+        });
     }
 
     /// After lost events: pass on a button's real state only if the logic has it wrong.
     pub fn resync(&mut self, code: u16, value: i32, now: f64, out: &mut Vec<Event>) {
-        if self.held.contains(&code) != (value != 0) {
+        if self.held[usize::from(code - BUTTONS.start)] != (value != 0) {
             self.feed((EV_KEY, code, value), now, out);
         }
     }
@@ -221,7 +219,7 @@ impl Logic {
     pub fn tick(&mut self, now: f64, out: &mut Vec<Event>) {
         self.expire(now, out);
         while let Some((_, c, v)) = self.typing.pop_front_if(|k| k.0 <= now) {
-            self.emit(c, v, out);
+            emit(&mut self.down, c, v, out);
             out.push(SYN);
         }
     }
@@ -236,7 +234,7 @@ impl Logic {
     /// Let go of everything.
     pub fn release(&mut self, out: &mut Vec<Event>) {
         self.typing.clear();
-        for code in std::mem::take(&mut self.down) {
+        for code in self.down.drain(..) {
             out.push((EV_KEY, code, 0));
         }
         if !out.is_empty() {
@@ -245,205 +243,55 @@ impl Logic {
     }
 }
 
-// ------------------------------------------------------------------ devices
+fn emit(down: &mut Vec<u16>, code: u16, value: i32, out: &mut Vec<Event>) {
+    match (down.binary_search(&code), value) {
+        (Ok(i), 0) => drop(down.remove(i)),
+        (Err(i), 1..) => down.insert(i, code),
+        _ => {}
+    }
+    out.push((EV_KEY, code, value));
+}
 
-struct Lane {
+// ------------------------------------------------------------------ the service
+
+/// What is known here about a mouse that the input thread has.
+struct Seat {
+    id: u32,
     path: PathBuf,
     name: String,
     phys: String,
     rules: Rules,
-    /// Every key the copy can send.
+    /// Every key its copy can send.
     keys: BTreeSet<u16>,
-    dev: RawDevice,
-    copy: VirtualMouse,
-    logic: Logic,
-    /// None while the real mouse still works directly; the time it may be taken over.
-    grab_at: Option<f64>,
-    /// The kernel dropped events: skip to the next report, then compare buttons.
-    dropped: bool,
 }
 
-/// A virtual mouse with the same name and abilities, so per-mouse desktop settings still match.
-fn copy_of(dev: &RawDevice, keys: &BTreeSet<u16>) -> io::Result<VirtualMouse> {
-    let id = dev.input_id();
-    let absolute = match dev.supported_absolute_axes() {
-        None => vec![],
-        Some(_) => {
-            let six = |i: AbsInfo| [i.value(), i.minimum(), i.maximum(), i.fuzz(), i.flat(), i.resolution()];
-            dev.get_absinfo()?.map(|(a, i)| (a.0, six(i))).collect()
-        }
-    };
-    VirtualMouse::new(&Looks {
-        name: dev.name().unwrap_or("Mouse").as_bytes(),
-        phys: PHYS_C,
-        id: [id.bus_type().0, id.vendor(), id.product(), id.version()],
-        keys: keys.iter().copied().collect(),
-        relative: dev.supported_relative_axes().into_iter().flat_map(|a| a.iter()).map(|a| a.0).collect(),
-        misc: dev.misc_properties().into_iter().flat_map(|m| m.iter()).map(|m| m.0).collect(),
-        properties: dev.properties().iter().map(|p| p.0).collect(),
-        absolute,
-    })
-}
-
-fn buttons_down(dev: &RawDevice) -> bool {
-    dev.get_key_state().is_ok_and(|s| s.iter().any(|k| BUTTONS.contains(&k.code())))
-}
-
-impl Lane {
-    fn new(path: PathBuf, dev: RawDevice, rules: Rules, now: f64) -> io::Result<Lane> {
-        let logic = Logic::new(&rules);
-        let mut keys: BTreeSet<u16> = dev.supported_keys().into_iter().flat_map(|k| k.iter()).map(|k| k.0).collect();
-        keys.extend(logic.remap.needed_keys());
-        let copy = copy_of(&dev, &keys)?;
-        let name = dev.name().unwrap_or("Mouse").to_owned();
-        let phys = dev.physical_path().unwrap_or("").to_owned();
-        let grab_at = Some(now + SETTLE);
-        let lane = Lane { path, name, phys, rules, keys, dev, copy, logic, grab_at, dropped: false };
-        lane.log();
-        Ok(lane)
-    }
-
+impl Seat {
     fn log(&self) {
-        let (ms, n) = (self.rules.debounce_ms, self.logic.remap.len());
+        let (ms, n) = (self.rules.debounce_ms, Remapper::new(&self.rules.remap).len());
         let clicks = if self.rules.every { "every press passes".into() } else { format!("debounce {ms} ms") };
         println!("clickwell-filter: {} -> {clicks}, {n} remapped button(s)", self.name);
-    }
-
-    /// Use new settings without letting go of the mouse. False if they need another copy: a
-    /// remap to a key that this one can't type.
-    fn update(&mut self, rules: Rules, now: f64) -> io::Result<bool> {
-        if rules == self.rules {
-            return Ok(true);
-        }
-        if !Remapper::new(&rules.remap).needed_keys().is_subset(&self.keys) {
-            return Ok(false);
-        }
-        let mut out = vec![];
-        self.logic.update(&self.rules, &rules, now, &mut out);
-        self.rules = rules;
-        self.log();
-        self.write(&mut out)?;
-        Ok(true)
-    }
-
-    /// `began`: the time of day when the filter's own clock was 0.
-    fn status(&self, began: f64) -> status::Mouse {
-        let click = |c: &Click| status::Click {
-            at: ((began + c.at) * 1000.0).round() / 1000.0,
-            gap_ms: c.gap.map(|g| (g * 10_000.0).round() / 10.0),
-            passed: c.passed,
-        };
-        status::Mouse {
-            name: self.name.clone(),
-            held: self.grab_at.is_none(),
-            debounce_ms: self.rules.debounce_ms,
-            clicks: self.logic.clicks,
-            passed: self.logic.passed,
-            stopped: self.logic.stopped(),
-            last_gap_ms: self.logic.last_gap().map(|s| s * 1000.0),
-            hold_ms: self.logic.hold() * 1000.0,
-            every: self.rules.every,
-            recent: self.logic.recent().map(click).collect(),
-        }
-    }
-
-    /// Take the mouse over once nothing is held on it.
-    fn try_grab(&mut self, now: f64) -> io::Result<()> {
-        if self.grab_at.is_none_or(|t| now < t) {
-            return Ok(());
-        }
-        self.grab_at = Some(now + 0.05);
-        if buttons_down(&self.dev) {
-            return Ok(());
-        }
-        self.dev.grab()?;
-        if buttons_down(&self.dev) {
-            return self.dev.ungrab(); // pressed in between: the desktop has it, so wait
-        }
-        self.grab_at = None;
-        Ok(())
-    }
-
-    fn write(&mut self, out: &mut Vec<Event>) -> io::Result<()> {
-        if out.iter().all(|e| *e == SYN) {
-            out.clear(); // nothing but an empty report
-            return Ok(());
-        }
-        if out.last() != Some(&SYN) {
-            out.push(SYN);
-        }
-        let done = self.copy.send(out);
-        out.clear();
-        done
-    }
-
-    fn read(&mut self, now: f64) -> io::Result<()> {
-        let events: Vec<Event> = self.dev.fetch_events()?.map(|e| (e.event_type().0, e.code(), e.value())).collect();
-        if self.grab_at.is_some() {
-            return Ok(()); // the desktop still gets these itself
-        }
-        #[cfg(feature = "fakes")] // the VM test checks that a hang can't take the mouse away
-        while std::env::var_os("CLICKWELL_TEST_HANG").is_some() && events.contains(&(EV_KEY, 0x117, 1)) {}
-        let mut out = Vec::with_capacity(events.len() + 1);
-        for e in events {
-            const SYN_DROPPED: u16 = 3;
-            match e {
-                (EV_SYN, SYN_DROPPED, _) => self.dropped = true,
-                SYN if self.dropped => {
-                    self.dropped = false;
-                    let held = self.dev.get_key_state()?;
-                    for code in BUTTONS {
-                        let v = i32::from(held.contains(KeyCode::new(code)));
-                        self.logic.resync(code, v, now, &mut out);
-                    }
-                    out.push(SYN);
-                }
-                _ if self.dropped => {}
-                e => self.logic.feed(e, now, &mut out),
-            }
-        }
-        self.write(&mut out)
-    }
-
-    fn tick(&mut self, now: f64) -> io::Result<()> {
-        if self.grab_at.is_some() {
-            return self.try_grab(now);
-        }
-        let mut out = vec![];
-        self.logic.tick(now, &mut out);
-        self.write(&mut out)
-    }
-
-    fn deadline(&self) -> Option<f64> {
-        self.grab_at.or_else(|| self.logic.deadline())
-    }
-}
-
-impl Drop for Lane {
-    fn drop(&mut self) {
-        let mut out = vec![];
-        self.logic.release(&mut out);
-        let _ = self.write(&mut out);
-        let _ = self.dev.ungrab();
     }
 }
 
 struct Filter {
     ctx: Ctx,
     state: Map,
-    lanes: Vec<Lane>,
+    input: Input,
+    seats: Vec<Seat>,
+    next: u32,
     /// Said once in the log, not every retry.
     refused: HashSet<PathBuf>,
     /// Why a mouse that wants filtering has none, for the window.
     error: Option<String>,
     /// Tests name their own device here, so a run can never touch a real mouse.
     only_phys: Option<String>,
+    /// The time of day when the steady clock was 0.
     began: f64,
 }
 
 impl Filter {
     /// Pick up mice that want filtering and aren't held yet. False if one has to be retried.
-    fn scan(&mut self, now: f64) -> bool {
+    fn scan(&mut self) -> bool {
         let mut all = true;
         self.error = None;
         for (path, dev) in evdev::raw_stream::enumerate() {
@@ -452,15 +300,23 @@ impl Filter {
             let skip = self.only_phys.as_ref().is_some_and(|p| !phys.starts_with(p.as_str()));
             let mouse = dev.supported_events().contains(EventType::RELATIVE)
                 && dev.supported_keys().is_some_and(|k| k.contains(KeyCode::BTN_LEFT));
-            if ours || skip || !mouse || self.lanes.iter().any(|l| l.path == path) {
+            let full = self.seats.len() >= input::MICE;
+            if ours || skip || !mouse || full || self.seats.iter().any(|l| l.path == path) {
                 continue;
             }
+            let name = dev.name().unwrap_or("Mouse").to_owned();
             let rules = rules_for(&self.state, dev.name().unwrap_or(""), &phys);
             if !rules.any() {
                 continue;
             }
-            match Lane::new(path, dev, rules, now) {
-                Ok(l) => self.lanes.push(l),
+            self.next += 1;
+            match Lane::new(self.next, dev, rules.clone()) {
+                Ok((lane, keys)) => {
+                    let seat = Seat { id: self.next, path, name, phys, rules, keys };
+                    seat.log();
+                    self.seats.push(seat);
+                    self.input.send(Order::Take(lane));
+                }
                 Err(e) => {
                     println!("clickwell-filter: can't make a virtual mouse: {e}");
                     self.error = Some(format!("can't make a virtual mouse with /dev/uinput ({e})"));
@@ -473,34 +329,87 @@ impl Filter {
 
     /// settings.json was written: mice already held just get their new times. True if there may
     /// be other mice to take over now.
-    fn reload(&mut self, now: f64) -> bool {
+    fn reload(&mut self) -> bool {
         let state = settings::load(&self.ctx);
         if state == self.state {
             return false;
         }
         self.state = state;
-        let state = &self.state;
-        // one that wants nothing any more stays with everything off: letting go would only
-        // move it to another device in the middle of what the user is doing
-        self.lanes.retain_mut(|l| l.update(rules_for(state, &l.name, &l.phys), now).unwrap_or(false));
+        let (state, input) = (&self.state, &self.input);
+        self.seats.retain_mut(|s| {
+            let rules = rules_for(state, &s.name, &s.phys);
+            if rules == s.rules {
+                return true;
+            }
+            if !Remapper::new(&rules.remap).needed_keys().is_subset(&s.keys) {
+                input.send(Order::LetGo(s.id)); // a key this copy can't type: it needs another one
+                return false;
+            }
+            s.rules = rules.clone();
+            s.log();
+            input.send(Order::Rules(s.id, rules));
+            true
+        });
         true
     }
 
-    fn status(&self) -> Status {
-        Status { mice: self.lanes.iter().map(|l| l.status(self.began)).collect(), error: self.error.clone() }
+    /// What the input thread has to tell. When to look for mice again, if it lost one.
+    fn news(&mut self, now: f64) -> Option<f64> {
+        let mut again = None;
+        for n in self.input.news() {
+            match n {
+                News::Command(c) => self.command(&c),
+                News::Gone(id, lane, why) => {
+                    drop(lane); // takes the copy away
+                    let Some(i) = self.seats.iter().position(|s| s.id == id) else { continue };
+                    let s = self.seats.remove(i);
+                    again = Some(if why.is_some() { now + 3.0 } else { now }); // held by something else, or unplugged
+                    if let Some(e) = why.filter(|e| e.raw_os_error() != Some(libc::ENODEV)) {
+                        self.error = Some(format!("can't take over {} ({e})", s.name));
+                        if self.refused.insert(s.path) {
+                            println!("clickwell-filter: can't take over {}: {e}", s.name);
+                        }
+                    }
+                }
+            }
+        }
+        again
     }
 
-    /// Run commands of remapped buttons, detached, with the desktop's variables.
-    fn commands(&mut self) {
-        for cmd in self.lanes.iter_mut().flat_map(|l| std::mem::take(&mut l.logic.commands)) {
-            let home = self.ctx.home.to_string_lossy().into_owned();
-            let env = session_env(&self.ctx);
-            let mut argv = vec!["/usr/bin/env", "-C", &home];
-            argv.extend(env.iter().map(String::as_str));
-            argv.extend(["/bin/sh", "-c", &cmd]);
-            if let Err(e) = self.ctx.host.spawn(&argv) {
-                println!("clickwell-filter: command failed: {e}");
-            }
+    fn status(&self) -> Status {
+        let click = |c: &Click| status::Click {
+            at: ((self.began + c.at) * 1000.0).round() / 1000.0,
+            gap_ms: c.gap.map(|g| (g * 10_000.0).round() / 10.0),
+            passed: c.passed,
+        };
+        let mouse = |n: Numbers| {
+            let name = self.seats.iter().find(|s| s.id == n.id)?.name.clone();
+            Some(status::Mouse {
+                name,
+                held: n.held,
+                debounce_ms: n.debounce_ms,
+                clicks: n.clicks,
+                passed: n.passed,
+                stopped: n.stopped,
+                last_gap_ms: n.last_gap.map(|s| s * 1000.0),
+                hold_ms: n.hold * 1000.0,
+                every: n.every,
+                recent: n.recent.iter().flatten().map(click).collect(),
+                added: n.delay.added(),
+            })
+        };
+        Status { mice: self.input.numbers().into_iter().filter_map(mouse).collect(), error: self.error.clone() }
+    }
+
+    /// Run the command of a remapped button, detached, with the desktop's variables.
+    fn command(&self, cmd: &str) {
+        let home = self.ctx.home.to_string_lossy().into_owned();
+        let env = session_env(&self.ctx);
+        let mut argv = vec!["/usr/bin/env", "-C", &home];
+        argv.extend(env.iter().map(String::as_str));
+        argv.extend(["/bin/sh", "-c", cmd]);
+        if let Err(e) = input::unlimited(|| self.ctx.host.spawn(&argv)) {
+            println!("clickwell-filter: command failed: {e}");
         }
     }
 }
@@ -567,89 +476,70 @@ pub fn run(ctx: &Ctx) -> io::Result<()> {
     keep::store_soon(ctx); // a colour from before a crash or a shutdown
     let board = Board::new(ctx);
     let only_phys = Some(ctx.var("CLICKWELL_ONLY_PHYS").to_owned()).filter(|p| !p.is_empty());
-    let start = Instant::now();
-    let clock = || start.elapsed().as_secs_f64();
-    let began = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
-    let mut f =
-        Filter { ctx: ctx.clone(), state, lanes: vec![], refused: HashSet::new(), error: None, only_phys, began };
+    let began =
+        SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) - sys::now();
+    let mut f = Filter {
+        ctx: ctx.clone(),
+        state,
+        input: Input::start()?,
+        seats: vec![],
+        next: 0,
+        refused: HashSet::new(),
+        error: None,
+        only_phys,
+        began,
+    };
 
     // new mice announce themselves here, so nothing has to wake up just to look
     let news = inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK)?;
     inotify::add_watch(&news, "/dev/input", W::CREATE | W::ATTRIB)?;
-    let mut scan_at = Some(0.0);
-    let (mut shown, mut show_at) = (None, None);
+    let (mut scan_at, mut shown) = (Some(0.0), None);
     loop {
-        let due = f.lanes.iter().filter_map(Lane::deadline).chain(scan_at).chain(show_at).min_by(f64::total_cmp);
-        let wait = due.map(|d| {
-            let left = (d - clock()).max(0.0);
-            Timespec { tv_sec: left as i64, tv_nsec: (left.fract() * 1e9) as _ }
-        });
-        let ready: Vec<bool> = {
-            let mut fds = [&stop as &dyn AsFd, &news, &files]
-                .map(|f| PollFd::from_borrowed_fd(f.as_fd(), PollFlags::IN))
-                .to_vec();
-            fds.extend(f.lanes.iter().map(|l| PollFd::new(&l.dev, PollFlags::IN)));
+        let wait = scan_at.map(|t| input::until(t - sys::now()));
+        let ready = {
+            let mut fds = [&stop as &dyn AsFd, &news, &files, f.input.bell()]
+                .map(|f| PollFd::from_borrowed_fd(f.as_fd(), PollFlags::IN));
             match poll(&mut fds, wait.as_ref()) {
                 Err(rustix::io::Errno::INTR) => continue,
                 r => r?,
             };
-            fds.iter().map(|p| !p.revents().is_empty()).collect()
+            fds.map(|p| !p.revents().is_empty())
         };
         if ready[0] {
-            return Ok(());
+            return f.input.finish();
         }
-        sys::alarm(3);
-        let now = clock();
+        let now = sys::now();
         if ready[1] {
             drain(&news);
             scan_at = Some(now + 0.3); // let udev finish with it
         }
-        let mut gone = vec![];
-        for (i, lane) in f.lanes.iter_mut().enumerate() {
-            let read = if ready[i + 3] { lane.read(now) } else { Ok(()) };
-            match read.and_then(|()| lane.tick(now)) {
-                Ok(()) => {}
-                Err(e) if matches!(e.kind(), io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock) => {}
-                Err(e) => {
-                    if e.raw_os_error() != Some(libc::ENODEV) {
-                        f.error = Some(format!("can't take over {} ({e})", lane.name));
-                        if f.refused.insert(lane.path.clone()) {
-                            println!("clickwell-filter: can't take over {}: {e}", lane.name);
-                        }
-                    }
-                    gone.push(i);
-                }
-            }
-        }
-        for i in gone.into_iter().rev() {
-            f.lanes.remove(i);
-            scan_at = Some(now + 3.0); // held by something else, or unplugged
-        }
-        f.commands();
-        sys::alarm(0);
         if ready[2] {
             drain(&files);
-            if f.reload(now) {
+            if f.reload() {
                 scan_at = Some(now);
             }
             effect = soft_effect(ctx, effect);
         }
-        if scan_at.is_some_and(|t| now >= t) {
-            scan_at = (!f.scan(now)).then_some(now + 3.0);
+        if ready[3] {
+            drain(f.input.bell());
+            if f.input.over() {
+                f.input.finish()?;
+                return Err(io::Error::other("the input thread ended"));
+            }
+            scan_at = f.news(now).or(scan_at);
         }
-        // the window shows these numbers; ten updates a second are enough
+        if scan_at.is_some_and(|t| now >= t) {
+            scan_at = (!f.scan()).then_some(now + 3.0);
+        }
         let status = f.status();
-        if shown.as_ref() != Some(&status) && show_at.is_none_or(|t| now >= t) {
+        if shown.as_ref() != Some(&status) {
             board.show(&status);
             shown = Some(status);
-            show_at = Some(now + 0.1);
-        } else if show_at.is_some_and(|t| now >= t) {
-            show_at = None;
         }
     }
 }
 
-fn drain(fd: &impl AsFd) {
+fn drain(fd: impl AsFd) {
     let mut buf = [0u8; 4096];
-    while rustix::io::read(fd, &mut buf).is_ok_and(|n| n > 0) {}
+    while rustix::io::read(&fd, &mut buf).is_ok_and(|n| n > 0) {}
 }

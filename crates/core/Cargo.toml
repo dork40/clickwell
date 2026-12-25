@@ -16,7 +16,7 @@ fakes = []
 evdev = "0.13.2"
 futures-lite = "2.7.0"
 libc = "0.2"
-rustix = { version = "1.1.7", features = ["event", "fs", "process"] }
+rustix = { version = "1.1.7", features = ["event", "fs", "process", "thread", "time"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 signal-hook = "0.4.6"
 zbus = { version = "6.8", default-features = false, features = ["default-rt", "service", "proxy"] }

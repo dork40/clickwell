@@ -277,11 +277,11 @@ pub fn describe(a: &Map) -> String {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Out {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Out<'a> {
     Emit(u16, i32),
-    Macro(Vec<MacroEvent>),
-    Command(String),
+    Macro(&'a [MacroEvent]),
+    Command(&'a str),
 }
 
 /// One physical button edge in, what to do out.
@@ -321,15 +321,15 @@ impl Remapper {
         out
     }
 
-    pub fn handle(&self, code: u16, value: i32) -> Vec<Out> {
+    pub fn handle<'a>(&'a self, code: u16, value: i32, mut f: impl FnMut(Out<'a>)) {
         match self.map.get(&code) {
-            None => vec![Out::Emit(code, value)],
-            Some(Action::Hold(_)) if value == 2 => vec![], // autorepeat isn't for mice
-            Some(Action::Hold(k)) if value == 0 => k.iter().rev().map(|&c| Out::Emit(c, 0)).collect(),
-            Some(Action::Hold(k)) => k.iter().map(|&c| Out::Emit(c, value)).collect(),
-            Some(Action::Macro(ev)) if value == 1 => vec![Out::Macro(ev.clone())],
-            Some(Action::Command(c)) if value == 1 => vec![Out::Command(c.clone())],
-            Some(_) => vec![],
+            None => f(Out::Emit(code, value)),
+            Some(Action::Hold(_)) if value == 2 => {} // autorepeat isn't for mice
+            Some(Action::Hold(k)) if value == 0 => k.iter().rev().for_each(|&c| f(Out::Emit(c, 0))),
+            Some(Action::Hold(k)) => k.iter().for_each(|&c| f(Out::Emit(c, value))),
+            Some(Action::Macro(ev)) if value == 1 => f(Out::Macro(ev)),
+            Some(Action::Command(c)) if value == 1 => f(Out::Command(c)),
+            Some(_) => {}
         }
     }
 }

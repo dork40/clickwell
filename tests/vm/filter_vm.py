@@ -1,13 +1,14 @@
 #!/usr/bin/python3
 """Click filter tests with real kernel input devices, inside a throwaway virtual machine.
 
-    /usr/bin/python3 tests/vm/filter_vm.py [--python DIR] [--only WORD,WORD]
+    /usr/bin/python3 tests/vm/filter_vm.py [--python DIR] [--only WORD,WORD] [--binary FILE]
 
 A uinput mouse made on a normal system is a real mouse to its desktop. So this boots the
 installed kernel in qemu with a tiny in-memory system (Python, python-evdev, the two filters)
 and does everything there; the host never sees a device. Needs qemu, /dev/kvm and a readable
 /boot/vmlinuz-*. Prints one line per check and the measured numbers, for the Rust filter and
-for the Python one. With --only just the Rust checks with one of these words in their name.
+for the Python one. With --only just the Rust checks with one of these words in their name; `--only tail`
+measures the delay with and without load. --binary takes a filter that was built before, to compare.
 """
 import json
 import os
@@ -25,8 +26,12 @@ REPO = Path(__file__).resolve().parent / "../.."
 def host():
     os.chdir(REPO)
     src = Path(sys.argv[sys.argv.index("--python") + 1]) if "--python" in sys.argv else REPO
-    subprocess.run(["cargo", "build", "-j3", "--release", "-p", "clickwell-cli", "--features", "clickwell-core/fakes",
-                    "--target-dir", str(REPO / "target/vm")], cwd=REPO, check=True)
+    binary = REPO / "target/vm/release/clickwell-rs"
+    if "--binary" in sys.argv:
+        binary = Path(sys.argv[sys.argv.index("--binary") + 1])
+    else:
+        subprocess.run(["cargo", "build", "-j3", "--release", "-p", "clickwell-cli", "--features", "clickwell-core/fakes",
+                        "--target-dir", str(REPO / "target/vm")], cwd=REPO, check=True)
     rel = os.uname().release
     mods = Path("/usr/lib/modules") / rel
     kernel = next(p for p in (mods / "vmlinuz", *Path("/boot").glob("vmlinuz-*")) if os.access(p, os.R_OK))
@@ -71,8 +76,10 @@ def host():
                                                 if ko.suffix == ".zst" else ko.read_bytes())
         add("/usr/lib/libinput.so.10")
         shutil.copytree("/usr/share/libinput", root / "usr/share/libinput")
-        add(REPO / "target/vm/release/clickwell-rs")
-        shutil.copy2(REPO / "target/vm/release/clickwell-rs", root / "clickwell-rs")
+        for w in subprocess.run(["ldd", binary], capture_output=True, text=True).stdout.split():
+            if w.startswith("/"):
+                add(w)
+        shutil.copy2(binary, root / "clickwell-rs")
         shutil.copytree(src / "clickwell", root / "py/clickwell", ignore=shutil.ignore_patterns("__pycache__", "icons"))
         shutil.copy2(__file__, root / "vm.py")
         (root / "only").write_text(sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else "")
@@ -521,9 +528,10 @@ class Guest:
         keys = [e for e in got if e[0] == 1]
         return keys == [(1, L, 1), (1, L, 0)] and sum(e[2] for e in got if e[0] == 2) == moved
 
-    def t_never_weaker_than_the_desktop(self):
-        """libinput removes 25 ms bounces from real mice but not from virtual ones, so the filter has to."""
-        self.start({"*": {"debounce_ms": 5}})
+    def t_without_a_time_as_strict_as_the_desktop(self):
+        """libinput removes 25 ms bounces from real mice but not from virtual ones, so the filter has to when
+        it runs for something else."""
+        self.start({"*": {"debounce_ms": 0, "remap": {"BTN_TASK": {"type": "disabled"}}}})
         d = self.copy()
         L = 0x110
         for v, gap in ((1, 4), (0, 18), (1, 90), (0, 18), (1, 4), (0, 0)):
@@ -580,10 +588,9 @@ class Guest:
         st = json.loads(Path("/tmp/clickwell-filter").read_text())
         m = st["mice"][0]
         say("     status:", json.dumps(st))
-        self.write("settings.json", {"*": {"debounce_ms": 0}})
-        time.sleep(0.3)
-        third = clicks()
-        return first == two and second == two[:2] and third == two and self.proc.poll() is None \
+        self.write("settings.json", {"*": {"debounce_ms": 0}})      # nothing left to do: the mouse goes back
+        gone = self.events(d, 1.0)[-1:] == ["gone"]
+        return first == two and second == two[:2] and gone and self.usable() and self.proc.poll() is None \
             and (m["debounce_ms"], m["clicks"], m["passed"], m["stopped"], m["held"]) == (80, 4, 3, 1, True)
 
     def t_a_new_remap_applies_while_running(self):
@@ -796,17 +803,87 @@ class Guest:
         got = self.events(d, 1.0)
         return locked and got == [(1, 0x110, 0), "gone"]
 
-    def t_hang_gives_the_mouse_back(self):
+    def t_a_runaway_loop_freezes_nothing_and_gives_the_mouse_back(self):
+        """With realtime priority it takes its core completely, until the kernel ends it."""
         if self.which != "rust":
             return None                      # has no protection to test
         self.start({"*": {"debounce_ms": 10}}, {"CLICKWELL_TEST_HANG": "1"})
         self.copy()
+        for t in os.listdir(f"/proc/{self.proc.pid}/task"):
+            os.sched_setaffinity(int(t), {1})
+        r, w = os.pipe()
+        if (other := os.fork()) == 0:        # an ordinary program on the same core
+            os.sched_setaffinity(0, {1})
+            end, last, longest = time.monotonic() + 3, time.monotonic(), 0
+            while last < end:
+                now = time.monotonic()
+                longest, last = max(longest, now - last), now
+            os.write(w, str(longest).encode())
+            os._exit(0)
+        time.sleep(0.5)
+        t = time.monotonic()
         self.send(self.fake, (1, 0x117, 1), (1, 0x117, 0))      # the test build hangs on this one
         try:
-            self.proc.wait(5)
+            code = self.proc.wait(5)
         except subprocess.TimeoutExpired:
             return False
-        return self.usable()
+        took, stood = time.monotonic() - t, float(os.read(r, 99))
+        os.waitpid(other, 0)
+        say(f"     ended by signal {-code} after {took:.2f} s; a program on the same core stood still for {stood:.2f} s")
+        return code == -24 and took < 1 and 0.1 < stood < 0.5 and self.usable()
+
+    def without_rights(self, env=None):
+        """Started by a user who may use the devices but gets no priority."""
+        import resource
+        Path("/tmp/u/.config/clickwell").mkdir(parents=True, exist_ok=True)
+        Path("/tmp/u/.config/clickwell/settings.json").write_text('{"*": {"debounce_ms": 10}}')
+        os.makedirs("/tmp/u/run", exist_ok=True)
+        for p in ("/tmp/u", "/tmp/u/run", "/tmp/u/.config", "/tmp/u/.config/clickwell"):
+            os.chmod(p, 0o777)
+        for p in ("/dev/uinput", *Path("/dev/input").glob("event*")):
+            os.chmod(p, 0o666)
+
+        def less():
+            for what in (resource.RLIMIT_RTPRIO, resource.RLIMIT_NICE):
+                resource.setrlimit(what, (0, 0))
+            os.setgroups([])
+            os.setgid(65534)
+            os.setuid(65534)
+        env = {**os.environ, "HOME": "/tmp/u", "XDG_RUNTIME_DIR": "/tmp/u/run", **(env or {})}
+        self.proc = subprocess.Popen(["/clickwell-rs", "--filter"], env=env, cwd="/", preexec_fn=less,
+                                     stdout=open("/tmp/log", "w"), stderr=subprocess.STDOUT)
+
+    def t_without_the_right_to_priority_all_goes_on(self):
+        if self.which != "rust":
+            return None
+        self.without_rights({"CLICKWELL_TEST_HANG": "1"})
+        d = self.copy()
+        click = [(1, 0x110, 1), (2, 0, 5), (1, 0x110, 0)]
+        self.send(self.fake, *click, gap=0.04)
+        works = self.events(d) == click and "ordinary priority" in open("/tmp/log").read()
+        self.send(self.fake, (1, 0x117, 1), (1, 0x117, 0))
+        try:
+            code = self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            return False
+        return works and code == -14 and self.usable()          # here it is the alarm that ends a hang
+
+    def t_only_the_input_thread_goes_first(self):
+        """The rest, and the programs that buttons start, stay ordinary and without its limit."""
+        if self.which != "rust":
+            return None
+        what = "import os, resource; open(\"/tmp/child\", \"w\").write(repr((os.sched_getscheduler(0), " \
+               "resource.getrlimit(resource.RLIMIT_RTTIME))))"
+        cmd = f"/usr/bin/python3 -c '{what}'"
+        self.start({"*": {"debounce_ms": 10, "remap": {"BTN_TASK": {"type": "command", "cmd": cmd}}}})
+        self.copy()
+        self.send(self.fake, (1, 0x117, 1), (1, 0x117, 0), gap=0.04)
+        time.sleep(0.7)
+        base = Path(f"/proc/{self.proc.pid}/task")
+        have = {(base / t / "comm").read_text().strip(): os.sched_getscheduler(int(t)) & 0xFF for t in os.listdir(base)}
+        child = Path("/tmp/child").read_text()
+        say("     threads:", json.dumps(have), "a program started by a button:", child)
+        return have.pop("input") == 1 and set(have.values()) == {0} and child == "(0, (-1, -1))"
 
     def t_started_with_a_button_held(self):
         """The desktop saw the press, so it must see the release too."""
@@ -846,25 +923,72 @@ class Guest:
         finally:
             pad.close()
 
-    def t_nothing_is_lost_at_8000_hz(self):
-        self.start({"*": {"debounce_ms": 10}})
-        d = self.copy()
-        # the reader is a process of its own, or this one's busy loop would hold it up
+    def stream(self, node, rate, seconds, clicks=False, fd=None):
+        """Movement at this rate, each report different; with `clicks` every 15th is a button instead.
+        What was sent and what a desktop gets, each as [(seconds, report)], by the kernel's clock."""
+        import fcntl
+        import select
+        import struct
+        n = int(rate * seconds)
+        reports = []
+        for i in range(n):
+            if clicks and i % 15 == 0:       # two buttons, each 30 ms down and 30 ms up
+                k = i // 15 % 4
+                reports.append(((1, 0x110 + k % 2, int(k < 2)),))
+            else:
+                reports.append(((2, 0, i % 500 + 1), (2, 1, -(i % 7) - 1)))
+        event = struct.Struct("qqHHi")
+        raw = [b"".join(event.pack(0, 0, *e) for e in (*rep, (0, 0, 0))) for rep in reports]
         r, w = os.pipe()
         if os.fork() == 0:
-            os.write(w, str(sum(e[2] for e in self.events(d, 3.0) if e[0] == 2)).encode())
+            # the reader and the sender go before the filter and any load: they only stand for the mouse and
+            # the desktop, and their own delays aren't what is measured
+            os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(50))
+            fcntl.ioctl(node.fd, 0x400445A0, struct.pack("i", time.CLOCK_MONOTONIC))
+            got, part, end = [], [], time.monotonic() + seconds + 1.5
+            while (left := end - time.monotonic()) > 0:
+                if not select.select([node.fd], [], [], left)[0]:
+                    continue
+                for s, us, t, c, v in event.iter_unpack(os.read(node.fd, 24 * 256)):
+                    if t == 0:
+                        got.append((s + us / 1e6, part))
+                        part = []
+                    else:
+                        part.append((t, c, v))
+            with os.fdopen(w, "w") as f:
+                json.dump(got, f)
             os._exit(0)
-        t = time.monotonic()
-        for _ in range(12000):
-            self.send(self.fake, (2, 0, 1))
-            t += 1 / 8000
-            while time.monotonic() < t:
-                pass
-        got = int(os.read(r, 99))
+        os.close(w)
+        time.sleep(0.3)
+        ui, sent = fd or self.fake.fd, []
+        os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(60))
+        try:
+            t = time.monotonic()
+            for b in raw:
+                while (left := t - time.monotonic()) > 0:
+                    if rate <= 1000:
+                        time.sleep(left)
+                sent.append(time.monotonic())
+                os.write(ui, b)
+                t += 1 / rate
+        finally:
+            os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
+        with os.fdopen(r) as f:
+            got = json.load(f)
         os.wait()
-        if got != 12000:
-            say("     arrived:", got, "of 12000")
-        return got == 12000
+        return list(zip(sent, reports)), [(t, tuple(map(tuple, rep))) for t, rep in got]
+
+    def t_every_report_arrives_unchanged_at_1000_and_8000_hz(self):
+        """One to one, in order, with every count: nothing lost, merged, split or smoothed."""
+        self.start({"*": {"debounce_ms": 10}})
+        d = self.copy()
+        for rate, seconds in ((1000, 3), (8000, 1.5)):
+            sent, got = self.stream(d, rate, seconds)
+            same = [r for _, r in sent] == [r for _, r in got]
+            say(f"     {rate} Hz: {len(sent)} reports sent, {len(got)} arrived, the same: {same}")
+            if not same:
+                return False
+        return True
 
     # -------------------------------------------------------- numbers
     def delay(self, filtered):
@@ -888,6 +1012,38 @@ class Guest:
         out.sort()
         return out[len(out) // 2], out[int(len(out) * 0.99)]
 
+    def t_tail(self):
+        """The rare slow events, in µs from the mouse to the desktop, on a quiet machine and with twice as many
+        busy programs as cores. Without the filter as well: that much isn't ours."""
+        ok = True
+        for filtered in (False, True):
+            if filtered:
+                self.start({"*": {"debounce_ms": 12}})
+            d = self.copy() if filtered else self.node("usb-test/input0")
+            for load in (False, True):
+                busy = [subprocess.Popen(["/usr/bin/python3", "-c", "while 1: pass"])
+                        for _ in range(2 * os.cpu_count() if load else 0)]
+                time.sleep(1)
+                try:
+                    sent, got = self.stream(d, 1000, 30, clicks=True)
+                finally:
+                    for p in busy:
+                        p.kill()
+                        p.wait()
+                same = [r for _, r in sent] == [r for _, r in got]
+                ok &= same
+                for what, kind in (("movement", 2), ("clicks", 1)):
+                    v = sorted((g[0] - s[0]) * 1e6 for s, g in zip(sent, got) if s[1][0][0] == kind)
+                    q = [v[len(v) // 2], v[int(len(v) * 0.99)], v[int(len(v) * 0.999)], v[-1]]
+                    say(f"num  {'filter ' if filtered else 'without'} {'all cores busy' if load else 'quiet         '} "
+                        f"{what:8}: median {q[0]:4.0f}, 99 % {q[1]:4.0f}, 99.9 % {q[2]:5.0f}, worst {q[3]:5.0f} us "
+                        f"({len(v)} reports, arrived one to one: {same})")
+        if self.which == "rust":
+            time.sleep(1.2)
+            m = json.loads(Path("/tmp/clickwell-filter").read_text())["mice"][0]
+            say("     the filter's own numbers (median, 99 %, 99.9 %, worst, reports):", m.get("added_us"))
+        return ok
+
     def cost(self):
         """(proportional memory MB, CPU % idle, wakeups/s idle, CPU % while moving at 1000 Hz)"""
         self.start({"*": {"debounce_ms": 10}})
@@ -899,7 +1055,8 @@ class Guest:
             return (int(f[11]) + int(f[12])) / os.sysconf("SC_CLK_TCK")
 
         def switches():
-            return sum(int(ln.split()[1]) for ln in open(f"/proc/{pid}/status") if "ctxt_switches" in ln)
+            return sum(int(ln.split()[1]) for t in os.listdir(f"/proc/{pid}/task")
+                       for ln in open(f"/proc/{pid}/task/{t}/status") if "ctxt_switches" in ln)
         c, s, t = cpu(), switches(), time.monotonic()
         time.sleep(10)
         dt = time.monotonic() - t

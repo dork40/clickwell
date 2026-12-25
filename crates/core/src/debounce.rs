@@ -14,13 +14,12 @@
 //!
 //! The first gap in the middle of a click thus still ends it for apps, but doesn't start another.
 //! With no time chosen (the filter runs for other reasons) a press waits as long as libinput would
-//! make it wait, and counts if the button is still down then.
+//! make it wait, and counts if the button is still down then. That is the only press that ever waits.
 //!
 //! In butterfly mode none of this happens: two fingers taking turns on one button open it for only a
 //! few ms, just like a worn switch, so there every edge goes through as it comes.
 
 use crate::pyjson::Map;
-use std::collections::{BTreeMap, VecDeque};
 
 /// BTN_LEFT .. BTN_TASK
 pub const BUTTONS: std::ops::Range<u16> = 0x110..0x118;
@@ -93,12 +92,12 @@ pub struct Click {
 
 /// The last ones are enough: the window looks several times a second.
 const REMEMBERED: usize = 12;
+/// Oldest first, the newest always at the end.
+pub type Recent = [Option<Click>; REMEMBERED];
 
-fn remember(all: &mut VecDeque<Click>, at: f64, gap: Option<f64>, passed: bool) {
-    if all.len() == REMEMBERED {
-        all.pop_front();
-    }
-    all.push_back(Click { at, gap, passed });
+fn remember(all: &mut Recent, at: f64, gap: Option<f64>, passed: bool) {
+    all.rotate_left(1);
+    all[REMEMBERED - 1] = Some(Click { at, gap, passed });
 }
 
 #[derive(Default)]
@@ -106,24 +105,27 @@ pub struct Debounce {
     time: f64,
     /// Butterfly: every edge passes.
     every: bool,
-    buttons: BTreeMap<u16, Button>,
-    pub recent: VecDeque<Click>,
+    /// In the order of [`BUTTONS`].
+    buttons: [Button; 8],
+    pub recent: Recent,
     /// How long the contact was open in the last bounce that was stopped, in seconds.
     pub last_gap: Option<f64>,
 }
 
 impl Debounce {
     /// Edges already waiting keep the time they were given. When everything is to pass from now on they
-    /// can't wait any longer: returns them.
-    pub fn set(&mut self, ms: i64, every: bool, now: f64) -> Vec<(u16, i32)> {
+    /// can't wait any longer: they go to `out`.
+    pub fn set(&mut self, ms: i64, every: bool, now: f64, out: &mut Vec<(u16, i32)>) {
         self.time = ms.max(0) as f64 / 1000.0;
         self.every = every;
-        if every { self.settle(|_| true, now) } else { vec![] }
+        if every {
+            self.settle(|_| true, now, out);
+        }
     }
 
-    /// A physical edge in; the value to send now, or None to hold it back.
+    /// A physical edge of one of [`BUTTONS`] in; the value to send now, or None to hold it back.
     pub fn feed(&mut self, code: u16, value: i32, now: f64) -> Option<i32> {
-        let b = self.buttons.entry(code).or_default();
+        let b = &mut self.buttons[usize::from(code - BUTTONS.start)];
         if self.every {
             if (value != 0) == b.down {
                 return None;
@@ -150,10 +152,13 @@ impl Debounce {
                 }
                 return None;
             }
-            let mut until = b.released.map_or(now, |t| t + self.time.max(DESKTOP));
-            if self.time > 0.0 && gap.is_some_and(|g| g < self.time.max(LONGEST)) {
-                until = until.max(now + SAME_CLICK);
-            }
+            let until = if self.time == 0.0 {
+                b.released.map_or(now, |t| t + DESKTOP)
+            } else if gap.is_some_and(|g| g < self.time.max(LONGEST)) {
+                now + SAME_CLICK
+            } else {
+                now
+            };
             if now < until {
                 b.due = Some(until);
                 return None;
@@ -182,13 +187,12 @@ impl Debounce {
     }
 
     /// Edges to send because their time is up.
-    pub fn expire(&mut self, now: f64) -> Vec<(u16, i32)> {
-        self.settle(|due| now >= due, now)
+    pub fn expire(&mut self, now: f64, out: &mut Vec<(u16, i32)>) {
+        self.settle(|due| now >= due, now, out);
     }
 
-    fn settle(&mut self, which: impl Fn(f64) -> bool, now: f64) -> Vec<(u16, i32)> {
-        let mut out = vec![];
-        for (&code, b) in &mut self.buttons {
+    fn settle(&mut self, which: impl Fn(f64) -> bool, now: f64, out: &mut Vec<(u16, i32)>) {
+        for (code, b) in BUTTONS.zip(&mut self.buttons) {
             if b.due.is_some_and(&which) {
                 b.due = None;
                 if b.down {
@@ -202,21 +206,21 @@ impl Debounce {
                 out.push((code, i32::from(b.down)));
             }
         }
-        out
     }
 
     pub fn next_deadline(&self) -> Option<f64> {
-        self.buttons.values().filter_map(|b| b.due).min_by(f64::total_cmp)
+        self.buttons.iter().filter_map(|b| b.due).min_by(f64::total_cmp)
     }
 
     /// Presses that may still be passed on.
     pub fn presses_waiting(&self) -> u64 {
-        self.buttons.values().filter(|b| b.due.is_some() && !b.down).count() as u64
+        self.buttons.iter().filter(|b| b.due.is_some() && !b.down).count() as u64
     }
 
-    /// How long releases wait now, for the button where it is longest, in seconds.
+    /// How long releases wait now, for the button where it is longest, in seconds. In butterfly mode
+    /// none does; what was learned about the switch is only kept.
     pub fn hold(&self) -> f64 {
-        self.buttons.values().map(Button::hold).fold(0.0, f64::max)
+        if self.every { 0.0 } else { self.buttons.iter().map(Button::hold).fold(0.0, f64::max) }
     }
 }
 

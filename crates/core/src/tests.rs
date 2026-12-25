@@ -153,17 +153,68 @@ fn switched_on_one_click_is_one_click() {
     assert_eq!(clicks(0, &[(0, 1), (60, 0), (67, 1), (130, 0)]).0.len(), 4);
 }
 
-/// Without this a debounce of 5 ms would be worse than none: libinput's own 25 ms don't apply to
-/// a virtual mouse.
+/// Without this a filter that runs only for a remapped button would be worse than none: libinput's own
+/// 25 ms don't apply to a virtual mouse.
 #[test]
-fn never_weaker_than_the_desktops_own_debounce() {
-    for ms in [0, 5] {
-        let (out, l) = clicks(ms, &[(0, 1), (4, 0), (22, 1), (100, 0), (118, 1), (120, 0)]);
-        assert_eq!(out, [(0, 1), (100, 0)], "{ms}");
-        assert_eq!(l.stopped(), 2);
+fn without_a_time_it_is_as_strict_as_the_desktop() {
+    let edges = [(0, 1), (4, 0), (22, 1), (100, 0), (118, 1), (120, 0)];
+    let (out, l) = clicks(0, &edges);
+    assert_eq!((out, l.stopped()), (vec![(0, 1), (100, 0)], 2));
+    // 18 ms apart and held: only late, not lost
+    assert_eq!(clicks(0, &[(0, 1), (100, 0), (118, 1), (200, 0)]).0, [(0, 1), (100, 0), (125, 1), (200, 0)]);
+    // with a time, that time decides, and at once
+    assert_eq!(clicks(5, &[(0, 1), (100, 0), (118, 1), (200, 0)]).0, [(0, 1), (100, 0), (118, 1), (200, 0)]);
+    assert_eq!(clicks(30, &edges).0, [(0, 1), (100, 0)]);
+}
+
+/// Any switch, any time: a press goes through in the moment it is made or, when it is too soon after the
+/// last one, not at all (after 250 ms it is a drag). A release waits at most 15 ms, and only on a switch
+/// that was seen opening in the middle of a click, or when the whole click was under 25 ms.
+#[test]
+fn single_clicks_never_make_a_press_wait() {
+    let mut seed = 3u64;
+    let mut dice = |lo: i32, hi: i32| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        lo + ((seed >> 33) % (hi - lo) as u64) as i32
+    };
+    for round in 0..600 {
+        let time = [5, 12, 30, 80, 300][round % 5];
+        let (mut edges, mut t) = (vec![], 0);
+        while t < 600 {
+            edges.push((t, 1));
+            t += dice(1, 120);
+            edges.push((t, 0));
+            t += dice(1, 90);
+        }
+        let (out, _) = clicks(time, &edges);
+        for &(at, v) in &out {
+            let real = |ms: i32| edges.contains(&(ms, v));
+            if v == 1 {
+                assert!(real(at) || real(at - 250), "{time} ms: a press at {at} {edges:?}");
+            } else {
+                let short = edges.contains(&(at - 25, 1)) || out.contains(&(at - 25, 1));
+                assert!((at - 15..=at).any(real) || short, "{time} ms: a release at {at} {edges:?}");
+            }
+        }
     }
-    // 18 ms apart and held: longer than the chosen time, so only late, not lost
-    assert_eq!(clicks(5, &[(0, 1), (100, 0), (118, 1), (200, 0)]).0, [(0, 1), (100, 0), (125, 1), (200, 0)]);
+    // a healthy switch: the release goes through in its own moment as well
+    let healthy: Vec<_> = (0..9).flat_map(|i| [(i * 100, 1), (i * 100 + 26, 0)]).collect();
+    assert_eq!(clicks(30, &healthy).0, healthy);
+}
+
+/// In butterfly mode nothing is ever held back, whatever was learned about the switch before.
+#[test]
+fn a_worn_switch_holds_nothing_in_butterfly() {
+    let one = Rules { debounce_ms: 30, ..Rules::default() };
+    let (_, mut l) = clicks(30, &[(0, 1), (100, 0), (110, 1), (300, 0)]);
+    assert_eq!(l.hold(), 0.015);
+    l.update(&one, &butterfly(), 1.5, &mut vec![]);
+    assert_eq!(l.hold(), 0.0);
+    feed(&mut l, (1, LEFT, 1), 2.0);
+    assert_eq!(feed(&mut l, (1, LEFT, 0), 2.1), [(1, LEFT, 0)]);
+    // it is the same switch when single clicks come back
+    l.update(&butterfly(), &one, 2.5, &mut vec![]);
+    assert_eq!(l.hold(), 0.015);
 }
 
 fn butterfly() -> Rules {
@@ -257,8 +308,13 @@ fn switching_modes_at_random_leaves_nothing_stuck() {
 /// The click test in the window: what became of each press, and how long the button was up before it.
 #[test]
 fn each_press_is_remembered_with_its_gap() {
-    let seen =
-        |l: &Logic| l.recent().map(|c| (c.gap.map(|g| (g * 1000.0).round() as i64), c.passed)).collect::<Vec<_>>();
+    let seen = |l: &Logic| {
+        l.recent()
+            .iter()
+            .flatten()
+            .map(|c| (c.gap.map(|g| (g * 1000.0).round() as i64), c.passed))
+            .collect::<Vec<_>>()
+    };
     let edges = [(0, 1), (60, 0), (67, 1), (130, 0), (330, 1), (390, 0), (510, 1), (560, 0), (600, 1), (950, 0)];
     let (_, l) = clicks(80, &edges);
     // the last one came too soon, but was held: something is being dragged
@@ -992,6 +1048,7 @@ fn the_filters_numbers_reach_the_window() {
             status::Click { at: 1000.25, gap_ms: None, passed: true },
             status::Click { at: 1000.5, gap_ms: Some(7.5), passed: false },
         ],
+        added: Some(delay::Added { median: 21, p99: 60, p999: 95, worst: 210, reports: 5000 }),
     };
     let s = status::Status { mice: vec![m], error: Some("no".into()) };
     let b = status::Board::new(&ctx);

@@ -157,6 +157,19 @@ fn report(mode: Mode, waiting: bool, running: Option<&Status>, why_not: Option<&
     Report { blocked: Some(all.stopped), text, bad: false }
 }
 
+/// The quiet line below: (short, everything). None before there is enough to go by.
+fn adds(s: Option<&Status>) -> Option<(String, String)> {
+    // the one that is used most
+    let a = s?.mice.iter().filter(|m| m.held).filter_map(|m| m.added).max_by_key(|a| a.reports)?;
+    let ms = |us: u32| if us < 10 { "less than 0.01 ms".into() } else { format!("{:.2} ms", f64::from(us) / 1000.0) };
+    let more = format!(
+        "From the mouse to your desktop, measured while you use it. 99 of 100 reports took at most {}, the slowest {}.",
+        ms(a.p99),
+        ms(a.worst)
+    );
+    (a.reports >= 200).then(|| (format!("Adds {}", ms(a.median)), more))
+}
+
 type Watcher = Rc<dyn Fn()>;
 
 /// What the running filter counts, looked at while this page can be seen.
@@ -582,8 +595,11 @@ fn modes(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
     let card = column(2);
     card.add_css_class("cw-block");
     card.set_margin_top(10);
+    let adding = label("", &["cw-dim", "cw-small", "cw-number"]);
+    adding.set_visible(false);
     card.append(&count);
     card.append(&state);
+    card.append(&adding);
     sec.append(&card);
 
     let about = "Raise it if one press still gives two clicks.";
@@ -611,6 +627,12 @@ fn modes(ui: &Rc<Ui>, numbers: &Numbers) -> gtk::Box {
         }
         if state.label() != r.text {
             state.set_label(&r.text);
+        }
+        let line = adds(n.now.borrow().as_ref()).filter(|_| !r.bad && me.click_mode() != Mode::Off);
+        adding.set_visible(line.is_some());
+        if let Some((short, more)) = line.filter(|l| adding.tooltip_text().as_deref() != Some(&l.1)) {
+            adding.set_label(&short);
+            adding.set_tooltip_text(Some(&more));
         }
         if r.bad != state.has_css_class("cw-warn") {
             state.set_css_classes(if r.bad { &["cw-warn", "cw-small"] } else { &["cw-small"] });
@@ -757,6 +779,22 @@ mod tests {
         assert_eq!((r.text.as_str(), r.bad), ("Not working: no.", true));
         assert!(report(Mode::Single, false, Some(&Status { mice: vec![], error: Some("denied".into()) }), None).bad);
         assert!(report(Mode::Single, false, Some(&Status::default()), Some("x")).bad);
+    }
+
+    #[test]
+    fn the_added_delay_is_said_once_it_is_known() {
+        use clickwell_core::delay::Added;
+        let with = |median, reports| {
+            let added = Some(Added { median, p99: 61, p999: 90, worst: 1240, reports });
+            Status { mice: vec![Mouse { held: true, added, ..Mouse::default() }], error: None }
+        };
+        assert_eq!(adds(None), None);
+        assert_eq!(adds(Some(&Status::default())), None);
+        assert_eq!(adds(Some(&with(38, 100))), None);
+        let (short, more) = adds(Some(&with(38, 5000))).unwrap();
+        assert_eq!(short, "Adds 0.04 ms");
+        assert!(more.ends_with("99 of 100 reports took at most 0.06 ms, the slowest 1.24 ms."), "{more}");
+        assert_eq!(adds(Some(&with(8, 5000))).unwrap().0, "Adds less than 0.01 ms");
     }
 
     #[test]

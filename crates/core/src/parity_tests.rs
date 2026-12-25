@@ -255,7 +255,8 @@ fn remaps_behave_the_same() {
     let r = Remapper::new(obj(&f["remap"]));
     assert_eq!(json!(r.needed_keys()), f["needed"]);
     for c in arr(&f["handle"]) {
-        let out = r.handle(c[0].as_u64().unwrap() as u16, c[1].as_i64().unwrap() as i32);
+        let mut out = vec![];
+        r.handle(c[0].as_u64().unwrap() as u16, c[1].as_i64().unwrap() as i32, |o| out.push(o));
         let one = |o: &Out| match o {
             Out::Emit(c, v) => json!(["emit", c, v]),
             Out::Macro(m) => json!(["macro", events(m)]),

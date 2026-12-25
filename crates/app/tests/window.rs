@@ -604,7 +604,8 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
     r.is(!touched(s.host.take()), "and a running filter takes it over by itself");
     r.is(!deb.is_mapped() && texts(&win).contains("Turning on…"), "the slider goes, and the filter is awaited");
     let quick = (0..5).map(|i| click(2001.0 + 0.05 * f64::from(i), Some(8.0), true)).collect();
-    m = status::Mouse { every: true, debounce_ms: 0, clicks: 113, passed: 110, recent: quick, ..m };
+    let added = Some(clickwell_core::delay::Added { median: 38, p99: 61, p999: 90, worst: 240, reports: 9000 });
+    m = status::Mouse { every: true, debounce_ms: 0, clicks: 113, passed: 110, recent: quick, added, ..m };
     show(&m);
     wait(400).await;
     let t = texts(&win);
@@ -613,6 +614,7 @@ async fn haste(app: &adw::Application, r: &Report, out: &Path) {
         "then it says so",
     );
     r.is(t.contains("8 ms, passed") && !t.contains("extra click"), "and the click test shows every press");
+    r.is(t.contains("Adds 0.04 ms"), "the delay the filter measures is there");
     s.shot(out, "clicks-butterfly").await;
     drop(board);
 

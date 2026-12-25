@@ -1,4 +1,5 @@
-//! The only unsafe code in Clickwell: a USB control transfer, making a virtual mouse, `alarm(2)`.
+//! The only unsafe code in Clickwell: a USB control transfer, making a virtual mouse, `alarm(2)`, the
+//! clock of an input device, realtime priority.
 #![allow(unsafe_code)]
 
 use std::ffi::CStr;
@@ -85,6 +86,31 @@ pub fn alarm(seconds: u32) {
     unsafe { libc::alarm(seconds) };
 }
 
+/// Seconds on the clock that never jumps; it stands still while the computer sleeps.
+pub fn now() -> f64 {
+    let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    t.tv_sec as f64 + t.tv_nsec as f64 / 1e9
+}
+
+/// `EVIOCSCLOCKID`, i.e. `_IOW('E', 0xa0, int)`: time stamps by the clock of [`now`].
+pub fn steady_stamps(dev: &impl AsRawFd) -> io::Result<()> {
+    let clock: libc::c_int = libc::CLOCK_MONOTONIC;
+    // SAFETY: the request reads one int, which lives for the whole call.
+    let r = unsafe { libc::ioctl(dev.as_raw_fd(), 0x4004_45A0 as libc::Ioctl, &raw const clock) };
+    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// Realtime priority for the calling thread, but not for what it starts. Fails without the right to it.
+pub fn realtime(priority: i32) -> io::Result<()> {
+    // SAFETY: all zeros is a valid sched_param (musl has more fields than the priority).
+    let mut p: libc::sched_param = unsafe { std::mem::zeroed() };
+    p.sched_priority = priority;
+    let policy = libc::SCHED_FIFO | libc::SCHED_RESET_ON_FORK;
+    // SAFETY: the call reads `p`, which outlives it. Called directly, because musl's wrapper only fails.
+    let r = unsafe { libc::syscall(libc::SYS_sched_setscheduler, 0, policy, &raw const p) };
+    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
 /// What a virtual mouse looks like: bustype, vendor, product and version, then its abilities.
 pub struct Looks<'a> {
     pub name: &'a [u8],
@@ -101,7 +127,7 @@ pub struct Looks<'a> {
 /// A virtual input device. The kernel removes it, releasing its buttons, when this is dropped
 /// or the process ends. (The evdev crate can make these too, but its `with_phys` always fails:
 /// it encodes the size of the ioctl's argument wrongly.)
-pub struct VirtualMouse(File);
+pub struct VirtualMouse(File, Vec<u8>);
 
 const fn iow(nr: u64, size: usize) -> u64 {
     (1 << 30) | ((size as u64) << 16) | ((b'U' as u64) << 8) | nr
@@ -109,7 +135,7 @@ const fn iow(nr: u64, size: usize) -> u64 {
 
 impl VirtualMouse {
     pub fn new(l: &Looks) -> io::Result<Self> {
-        let m = VirtualMouse(File::options().write(true).open("/dev/uinput")?);
+        let m = VirtualMouse(File::options().write(true).open("/dev/uinput")?, Vec::with_capacity(4096));
         m.set(100, 1)?; // EV_KEY; EV_SYN is implied
         for (kind, codes, nr) in [(1, &l.keys, 101), (2, &l.relative, 102), (4, &l.misc, 104)] {
             if !codes.is_empty() {
@@ -152,13 +178,14 @@ impl VirtualMouse {
 
     /// Send events (type, code, value) in one go; the kernel fills in the time.
     pub fn send(&mut self, events: &[(u16, u16, i32)]) -> io::Result<()> {
-        let mut b = Vec::with_capacity(events.len() * 24);
+        let b = &mut self.1; // kept, so that nothing has to be allocated for an event
+        b.clear();
         for (t, c, v) in events {
             b.extend([0u8; size_of::<libc::timeval>()]); // struct input_event
             b.extend(t.to_ne_bytes());
             b.extend(c.to_ne_bytes());
             b.extend(v.to_ne_bytes());
         }
-        self.0.write_all(&b)
+        self.0.write_all(b)
     }
 }

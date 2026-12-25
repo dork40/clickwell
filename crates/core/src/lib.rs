@@ -9,6 +9,7 @@ pub mod ctx;
 pub mod daemon;
 pub mod dblclick;
 pub mod debounce;
+pub mod delay;
 pub mod devices;
 pub mod effects;
 #[cfg(any(test, feature = "fakes"))]
@@ -18,6 +19,7 @@ mod feel_tests;
 pub mod filter;
 pub mod health;
 pub mod hyperx;
+mod input;
 pub mod keep;
 mod keys_table;
 #[cfg(test)]

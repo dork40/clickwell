@@ -54,6 +54,9 @@ read it. "Busy" is two endless programs for each core. In µs; 1000 µs are 1 ms
 What changed is the busy computer: up to a whole report late before, not any more. On a quiet one the difference
 is chance. Every report arrived, in order and unchanged, also at 8000 a second.
 
+The table is one run. In the other quiet runs of the new one 99 % was between 83 and 131, the worst up to 738. With a
+report only every 2 ms the computer dozes off in between: median 28, 99 % about 300, against 11 and 45 without.
+
 One of the quiet runs had a pause of 24 ms in which 2 reports were lost. The computer around the virtual machine
 may have been the reason, but that was not recorded; it did not come again in the later runs. If a filter
 is held up for more than about 20 ms, the kernel's queue for the mouse is full.

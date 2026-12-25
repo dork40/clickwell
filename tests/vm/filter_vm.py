@@ -91,10 +91,12 @@ def host():
         files = subprocess.run(["find", ".", "-print0"], cwd=root, capture_output=True).stdout
         with open(image, "wb") as f:
             subprocess.run(["cpio", "--null", "-o", "-H", "newc", "--quiet", "--owner=+0:+0"], cwd=root, input=files, stdout=f, check=True)
+        # No huge pages: putting them together stops a growing program (the test's own reader and sender, not
+        # the filter) for up to 0.2 s when all cores are busy, and reports go missing on the way.
         p = subprocess.run(["timeout", "900", "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "2G",
                             "-nodefaults", "-no-reboot", "-display", "none", "-serial", "stdio", "-net", "none",
                             "-kernel", str(kernel), "-initrd", str(image),
-                            "-append", "console=ttyS0 quiet panic=-1 rdinit=/init"],
+                            "-append", "console=ttyS0 quiet panic=-1 transparent_hugepage=never rdinit=/init"],
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
     lines = [ln.strip() for ln in p.stdout.splitlines()]
     shown = [ln[3:] for ln in lines if ln.startswith("@@ ")]
@@ -982,7 +984,14 @@ class Guest:
         with os.fdopen(r) as f:
             got, self.missed = json.load(f)
         os.wait()
-        return list(zip(sent, reports)), [(t, tuple(map(tuple, rep))) for t, rep in got]
+        got = [(t, tuple(map(tuple, rep))) for t, rep in got]
+        if self.missed or len(got) != n:
+            # where: the start of a run is the test's own (its reader isn't ready), the middle is not
+            j = next((i for i, (a, b) in enumerate(zip(reports, got)) if a != b[1]), min(n, len(got)))
+            after = max((b[0] - a[0] for a, b in zip(got, got[1:])), default=0)
+            say(f"     {n - len(got)} of {n} reports missing, the first is number {j}, longest pause {after * 1000:.1f} ms,",
+                "the reader missed some" if self.missed else "the reader missed none")
+        return list(zip(sent, reports)), got
 
     def t_every_report_arrives_unchanged_at_1000_and_8000_hz(self):
         """One to one, in order, with every count: nothing lost, merged, split or smoothed."""
@@ -1018,6 +1027,12 @@ class Guest:
         out.sort()
         return out[len(out) // 2], out[int(len(out) * 0.99)]
 
+    @staticmethod
+    def stolen():
+        """In 10 ms: how long a core of this machine wanted to run and the host had other work. A busy host
+        makes delays here that aren't the filter's."""
+        return int(open("/proc/stat").readline().split()[8])
+
     def t_tail(self):
         """The rare slow events, in µs from the mouse to the desktop, on a quiet machine and with twice as many
         busy programs as cores. Without the filter as well: that much isn't ours."""
@@ -1032,7 +1047,9 @@ class Guest:
                 time.sleep(1)
                 try:
                     for _ in range(3):
+                        steal = self.stolen()
                         sent, got = self.stream(d, 1000, 30, clicks=True)
+                        steal = self.stolen() - steal
                         if not self.missed:
                             break
                         say("     the test's own reader was held up and missed reports; once more")
@@ -1047,7 +1064,8 @@ class Guest:
                     q = [v[len(v) // 2], v[int(len(v) * 0.99)], v[int(len(v) * 0.999)], v[-1]]
                     say(f"num  {'filter ' if filtered else 'without'} {'all cores busy' if load else 'quiet         '} "
                         f"{what:8}: median {q[0]:4.0f}, 99 % {q[1]:4.0f}, 99.9 % {q[2]:5.0f}, worst {q[3]:5.0f} us "
-                        f"({len(v)} reports, arrived one to one: {same})")
+                        f"({len(v)} reports, arrived one to one: {same}, "
+                        f"the host kept a core for itself {steal * 10} ms)")
         if self.which == "rust":
             time.sleep(1.2)
             m = json.loads(Path("/tmp/clickwell-filter").read_text())["mice"][0]

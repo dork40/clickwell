@@ -121,6 +121,9 @@ of a click also has its releases wait a little, at most 15 ms, so drags survive.
 It runs as the `clickwell-rs-filter` user service, only while something needs it, and follows your settings while it
 runs. If it ever stops or hangs, the mouse goes back to normal by itself.
 
+It adds about 0.02 ms to movement and clicks, and under 0.1 ms to 99 of 100 (measured in a virtual machine). That is
+little, not nothing: [docs/latency.md](docs/latency.md) has all numbers and says when a release waits.
+
 Needs read access to `/dev/input/event*` (the `input` group) and `/dev/uinput`, which most
 desktops already give the logged-in user.
 </details>

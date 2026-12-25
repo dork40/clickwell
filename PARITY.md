@@ -82,8 +82,11 @@ frames are drawn (none while nothing changes). No screen reader was used.
   gives two clicks and ends drags (its VM test fails). Here a press within the chosen time (at least 15 ms)
   of the button opening is no new click; only if it is then held for 250 ms it counts, as a drag. A button
   seen opening in the middle of a click also has its releases wait 1.5 times its longest gap + 1 ms, at
-  most 15 ms, so drags survive. All other clicks pass at once. Never less than the 25 ms rules of
-  libinput, which don't apply to virtual mice.
+  most 15 ms, so drags survive. All other clicks pass at once, and a press never waits. So with a time below
+  25 ms a short contact 15 to 25 ms after a release is a click, which libinput would drop. Without a time the
+  filter does what libinput does, because that leaves virtual mice alone. docs/latency.md has the whole table.
+- Events have a thread of their own with realtime priority, and the filter measures what it adds.
+- A mouse that nothing is wanted for any more goes back to the desktop, also when the filter runs on for a light effect.
 - Scrolling over a slider never changes it, sideways neither.
 - The filter follows settings.json and lighting.json while it runs. Python restarts it for every change,
   which lets go of the mouse and takes it again.
@@ -104,7 +107,8 @@ frames are drawn (none while nothing changes). No screen reader was used.
   on Wayland uses that and not settings.ini.
 - A mouse plugged in while the filter runs is picked up. Python's test for this fails.
 - Starting the filter while a button is held waits for the release. Python leaves the button stuck.
-- A filter that hangs for 3 seconds is ended by the kernel, which gives the mouse back.
+- A filter that hangs is ended by the kernel, after 0.2 s of computing with realtime priority and after 3 s
+  without, which gives the mouse back.
 - Macros no longer hold up the pointer while they are typed.
 - The window shows the mouse at once and adds OpenRGB's mice when its server is ready.
 - Command line and services are one program without GTK; the window is a second one.

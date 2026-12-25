@@ -448,10 +448,14 @@ impl Worker {
                     }
                 }
                 Order::Rules(id, rules) => {
-                    if let Some(i) = self.lanes.iter().position(|l| l.id == id)
-                        && let Err(e) = self.lanes[i].update(rules, now)
-                    {
-                        self.gone(i, Some(e));
+                    if let Some(i) = self.lanes.iter().position(|l| l.id == id) {
+                        let lane = &mut self.lanes[i];
+                        // looked at right here: a mouse that lies still would wake nobody to give it back
+                        match lane.update(rules, now).and_then(|()| lane.step(false, now)) {
+                            Ok(true) => {}
+                            Ok(false) => self.gone(i, None),
+                            Err(e) => self.gone(i, Some(e)),
+                        }
                     }
                 }
             }

@@ -590,7 +590,9 @@ class Guest:
         say("     status:", json.dumps(st))
         self.write("settings.json", {"*": {"debounce_ms": 0}})      # nothing left to do: the mouse goes back
         gone = self.events(d, 1.0)[-1:] == ["gone"]
-        return first == two and second == two[:2] and gone and self.usable() and self.proc.poll() is None \
+        back, runs = self.usable(), self.proc.poll() is None
+        say(f"     first {first == two}, second {second == two[:2]}, copy gone {gone}, mouse back {back}, still runs {runs}")
+        return first == two and second == two[:2] and gone and back and runs \
             and (m["debounce_ms"], m["clicks"], m["passed"], m["stopped"], m["held"]) == (80, 4, 3, 1, True)
 
     def t_a_new_remap_applies_while_running(self):
@@ -927,6 +929,7 @@ class Guest:
         """Movement at this rate, each report different; with `clicks` every 15th is a button instead.
         What was sent and what a desktop gets, each as [(seconds, report)], by the kernel's clock."""
         import fcntl
+        import gc
         import select
         import struct
         n = int(rate * seconds)
@@ -945,18 +948,21 @@ class Guest:
             # the desktop, and their own delays aren't what is measured
             os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(50))
             fcntl.ioctl(node.fd, 0x400445A0, struct.pack("i", time.CLOCK_MONOTONIC))
-            got, part, end = [], [], time.monotonic() + seconds + 1.5
+            got, part, missed, end = [], [], False, time.monotonic() + seconds + 1.5
+            gc.disable()
             while (left := end - time.monotonic()) > 0:
                 if not select.select([node.fd], [], [], left)[0]:
                     continue
                 for s, us, t, c, v in event.iter_unpack(os.read(node.fd, 24 * 256)):
-                    if t == 0:
+                    if t == 0 and c == 3:            # SYN_DROPPED: this reader was too slow, not the filter
+                        missed = True
+                    elif t == 0:
                         got.append((s + us / 1e6, part))
                         part = []
                     else:
                         part.append((t, c, v))
             with os.fdopen(w, "w") as f:
-                json.dump(got, f)
+                json.dump([got, missed], f)
             os._exit(0)
         os.close(w)
         time.sleep(0.3)
@@ -974,7 +980,7 @@ class Guest:
         finally:
             os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
         with os.fdopen(r) as f:
-            got = json.load(f)
+            got, self.missed = json.load(f)
         os.wait()
         return list(zip(sent, reports)), [(t, tuple(map(tuple, rep))) for t, rep in got]
 
@@ -1025,7 +1031,11 @@ class Guest:
                         for _ in range(2 * os.cpu_count() if load else 0)]
                 time.sleep(1)
                 try:
-                    sent, got = self.stream(d, 1000, 30, clicks=True)
+                    for _ in range(3):
+                        sent, got = self.stream(d, 1000, 30, clicks=True)
+                        if not self.missed:
+                            break
+                        say("     the test's own reader was held up and missed reports; once more")
                 finally:
                     for p in busy:
                         p.kill()

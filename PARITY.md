@@ -35,7 +35,7 @@ recorded from the Python code (`tests/parity/gen_fixtures.py`, `crates/core/test
 | Feature | Status | Test | Still needs live |
 |---|---|---|---|
 | HyperX Pulsefire Haste 03f0:0f8f: colour, brightness, save | done, packets byte for byte same except the settings block, which stays the mouse's own; stored once, about 1 to 2 s after the choice | `hyperx_packets_are_byte_identical`, `storing_a_colour_leaves_the_mouses_own_settings_alone`, `a_picked_colour_is_stored_once_in_the_first_pause`, `a_still_colour_is_never_sent_as_a_frame`, VM; on a real mouse its owner felt no lag any more after picking colours (2026-12-23) | |
-| Glorious Model I 2 Wireless 093a:821a and 821d: light, effects, DPI levels, report rate, battery (not in Python) | done, reports byte for byte those of the maker's program | `glorious_tests.rs`, window test, VM with a virtual mouse | everything: docs/glorious-protocol.md |
+| Glorious Model I 2 Wireless 093a:821a and 821d: light, effects, DPI levels, report rate, battery (not in Python) | done, reports byte for byte those of the maker's program | `glorious_tests.rs`, window test, VM with a virtual mouse | Save from the window, power off, receiver, battery: docs/glorious-protocol.md |
 | libratbag: light, effects, DPI, report rate, buttons | done | fake bus, and `ratbag_dbus.rs` over a private D-Bus that checks value types | a libratbag mouse |
 | OpenRGB SDK | done, packets byte for byte same | `openrgb_packets_are_byte_identical` | a real server |
 | Starting and stopping the OpenRGB server | done | none | yes |

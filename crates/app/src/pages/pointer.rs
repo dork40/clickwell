@@ -148,7 +148,8 @@ fn rate_row(ui: &Rc<Ui>, mut rates: Vec<u32>, now: Option<u32>) -> gtk::Box {
     row("Report rate", "How often the mouse tells the computer where it is.", &d)
 }
 
-pub fn build(ui: &Rc<Ui>) -> gtk::Widget {
+/// The page, and a bar for the bottom of the window.
+pub fn build(ui: &Rc<Ui>) -> (gtk::Widget, gtk::Box) {
     let supported = ui.world.backend.name() != "none";
     let missing = column(0);
     let d = desktop(ui);
@@ -162,6 +163,7 @@ pub fn build(ui: &Rc<Ui>) -> gtk::Widget {
         d.set_visible(false);
     }
     let hw = hardware(ui);
-    let levels = levels::build(ui);
-    page(&[missing.upcast_ref(), d.upcast_ref(), hw.upcast_ref(), levels.upcast_ref()]).upcast()
+    let (levels, bar) = levels::build(ui);
+    let p = page(&[levels.upcast_ref(), missing.upcast_ref(), d.upcast_ref(), hw.upcast_ref()]);
+    (p.upcast(), bar)
 }

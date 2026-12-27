@@ -1,8 +1,18 @@
 # Glorious Model I 2 Wireless
 
-What Clickwell sends to this mouse, where that knowledge comes from, and what only the real mouse can show.
-Code: `crates/core/src/glorious.rs`. **Clickwell has not been tried on the real mouse yet**, only on a
-virtual one.
+What Clickwell sends to this mouse, where that knowledge comes from, and what the real mouse has shown.
+Code: `crates/core/src/glorious.rs`.
+
+## Shown on the real mouse
+
+On 27 December 2026, on the cable, firmware 0036:
+
+- Colours change live.
+- DPI levels work with DPI/50 in two bytes, written to profile 1 with debounce 10 ms and lift-off 1 mm: 400 and 3200
+  were sent, and the DPI button switched between slow and fast. They were sent with Krodity's builder, whose reports
+  Clickwell's equal byte for byte in the tests, not from Clickwell's window.
+- **Dark LEDs.** At first the LEDs stayed dark although the mouse accepted every write. Unplugging the cable and
+  plugging it back in fixed that, and the last colour sent was still there. Why is not known.
 
 ## Sources
 
@@ -53,15 +63,18 @@ erases everything in all its profiles (maker's guide).
 - **DPI.** Krodity: DPI/50 in two bytes. zeppybabe: the DPI itself, one byte earlier, so that the colour of levels
   2 and 4 overlaps the next level's DPI. The overlap is what reading one byte too early looks like: in Krodity's
   layout nothing overlaps, it equals the maker's program byte for byte, and its author reports measuring the DPI on
-  cable and receiver. Clickwell follows it.
+  cable and receiver. Clickwell follows it, and the real mouse agrees.
 - **Pauses.** Krodity sends light through the receiver every 50 ms, like the maker's program; zeppybabe saw parts get
   lost below 120 ms. Clickwell waits 120 ms, which suits both.
 - **A sleeping mouse** loses parts (zeppybabe). Move it before saving through the receiver.
 
 ## Not proven
 
-- That any of this works on the real mouse from Clickwell.
-- That the levels are still there after the power was off. Krodity says everything is stored in the mouse, and the
+- *Save to mouse* from Clickwell's own window on the real mouse.
+- Anything through the receiver, the battery level included.
+- The report rate, lift-off and debounce: sent, not measured.
+- That the levels are still there after the power was off. The colour survived replugging the cable; the mouse has
+  a battery, so that says nothing about power. Krodity says everything is stored in the mouse, and the
   maker's guide speaks of profile information in it. No source has a separate command for storing, and none
   describes a test of it.
 - Which profile was on before the first save. The mouse doesn't say.

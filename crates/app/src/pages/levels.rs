@@ -1,5 +1,6 @@
 //! DPI levels and report rate of a mouse that takes them only all together and can't be read. Edits
-//! stay here until "Save to mouse" sends the whole list once.
+//! stay here until "Save to mouse" sends the whole list once. That button is in a bar at the bottom of the
+//! window, outside of what scrolls: on the Pointer page always, on the others while something is unsaved.
 
 use crate::ui::{News, Ui};
 use crate::widgets::*;
@@ -20,6 +21,7 @@ enum Way {
 struct Levels {
     ui: Rc<Ui>,
     section: gtk::Box,
+    bar: gtk::Box,
     about: gtk::Label,
     rows: gtk::Box,
     add: gtk::Button,
@@ -63,25 +65,29 @@ impl Levels {
     /// The texts and buttons around the list.
     fn tell(&self) {
         let (way, changed, odd) = (self.way.borrow().clone(), self.changed(), !self.odd.borrow().is_empty());
-        let writable = self.ui.hw.borrow().as_ref().is_some_and(|h| h.info.writable);
+        let (here, writable) =
+            self.ui.hw.borrow().as_ref().map_or((false, false), |h| (h.info.caps.levels, h.info.writable));
+        let new = self.sent.borrow().is_none();
         self.about.set_label(if !writable {
             "The udev rule that lets you control this mouse is missing. The health check in the menu can add it."
-        } else if self.sent.borrow().is_some() {
-            "This is what Clickwell last sent. The mouse can't be read."
+        } else if new {
+            "These are the maker's defaults, not what is in your mouse: it can't be read. Saving replaces all its levels."
         } else {
-            "These are the maker's defaults, not what is in your mouse: it can't be read. Saving replaces all its \
-             levels and sets lift-off to 1 mm and debounce to 10 ms."
+            "This is what Clickwell last sent. The mouse can't be read."
         });
         let kept = if changed { " Your changes are still here." } else { "" };
         self.status.set_label(&match way {
             Way::Sending => "Sending…".into(),
             _ if odd => format!("A DPI is a number from {} to {}.", DPI.0, DPI.1),
             Way::Failed(ref e) => format!("Couldn't send it: {e}.{kept}"),
-            _ if changed => "Unsaved changes.".into(),
+            _ if new => "DPI levels not saved to the mouse yet.".into(),
+            _ if changed => "Unsaved DPI changes.".into(),
             Way::Sent => "Sent to mouse.".into(),
-            Way::Quiet => String::new(),
+            Way::Quiet => "No unsaved changes.".into(),
         });
         self.section.set_sensitive(writable);
+        let open = changed || odd || way != Way::Quiet || self.ui.page.get() == "pointer";
+        self.bar.set_visible(here && writable && open);
         self.undo.set_visible(changed || odd);
         self.undo.set_sensitive(way != Way::Sending);
         self.save.set_sensitive(way != Way::Sending && !odd);
@@ -204,7 +210,8 @@ impl Levels {
     }
 }
 
-pub fn build(ui: &Rc<Ui>) -> gtk::Box {
+/// The section for the Pointer page and the bar for the bottom of the window.
+pub fn build(ui: &Rc<Ui>) -> (gtk::Box, gtk::Box) {
     let section = section("DPI levels", "", None);
     section.set_visible(false);
     let about = dim("");
@@ -215,7 +222,7 @@ pub fn build(ui: &Rc<Ui>) -> gtk::Box {
     let add = gtk::Button::builder().label("Add a level").halign(gtk::Align::Start).margin_top(4).build();
     section.append(&add);
     let hint = dim("The marked level is on after saving. The DPI buttons on the mouse can switch it later; \
-                    Clickwell doesn't see that.");
+                    Clickwell doesn't see that. Saving also sets lift-off to 1 mm and debounce to 10 ms.");
     hint.set_margin_top(10);
     hint.set_margin_bottom(12);
     section.append(&hint);
@@ -225,20 +232,25 @@ pub fn build(ui: &Rc<Ui>) -> gtk::Box {
     section.append(&row("Report rate", "How often the mouse tells the computer where it is.", &rate));
 
     let status = label("", &["cw-small"]);
-    status.set_margin_top(12);
+    status.set_hexpand(true);
     status.set_accessible_role(gtk::AccessibleRole::Status);
     let undo = gtk::Button::with_label("Undo changes");
     let save = gtk::Button::builder().label("Save to mouse").css_classes(["suggested-action"]).build();
-    let act = line(10);
-    act.set_margin_top(8);
-    act.append(&save);
+    let act = line(8);
+    act.set_halign(gtk::Align::End);
+    act.set_valign(gtk::Align::Center);
     act.append(&undo);
-    section.append(&status);
-    section.append(&act);
+    act.append(&save);
+    let bar = line(8);
+    bar.add_css_class("cw-bar");
+    bar.set_visible(false);
+    bar.append(&status);
+    bar.append(&act);
 
     let me = Rc::new(Levels {
         ui: ui.clone(),
         section: section.clone(),
+        bar: bar.clone(),
         about,
         rows,
         add,
@@ -274,9 +286,14 @@ pub fn build(ui: &Rc<Ui>) -> gtk::Box {
     me.save.connect_clicked(move |_| m.send());
 
     ui.on_news(move |ui, n| {
+        if n == News::Page {
+            me.way.replace_with(|w| if *w == Way::Sent { Way::Quiet } else { w.clone() }); // has been read
+            me.tell();
+        }
         if n != News::Hardware {
             return;
         }
+        me.tell();
         let here = ui.hw.borrow().as_ref().is_some_and(|h| h.info.caps.levels);
         me.section.set_visible(here);
         if here {
@@ -294,5 +311,5 @@ pub fn build(ui: &Rc<Ui>) -> gtk::Box {
             );
         }
     });
-    section
+    (section, bar)
 }

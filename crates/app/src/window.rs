@@ -364,10 +364,11 @@ pub fn build(app: &adw::Application, world: World) -> Rc<Ui> {
     let me = ui.clone();
     let open_health: Rc<dyn Fn()> = Rc::new(move || health::open(&me));
     let stack = gtk::Stack::builder().vexpand(true).hexpand(true).hhomogeneous(false).build();
+    let (pointer, bar) = pages::pointer::build(&ui);
     for (key, _) in PAGES {
         let p = match key {
             "light" => pages::light::build(&ui, open_health.clone()),
-            "pointer" => pages::pointer::build(&ui),
+            "pointer" => pointer.clone(),
             "buttons" => pages::buttons::build(&ui),
             "clicks" => pages::clicks::build(&ui),
             "profiles" => pages::profiles::build(&ui),
@@ -386,15 +387,18 @@ pub fn build(app: &adw::Application, world: World) -> Rc<Ui> {
 
     let head = adw::HeaderBar::builder().title_widget(&adw::WindowTitle::new("Clickwell", "")).build();
     head.pack_end(&menu(&ui));
-    let view = adw::ToolbarView::builder().content(&split).build();
+    ui.toasts.set_child(Some(&split)); // messages stay above the bar
+    let view = adw::ToolbarView::builder().content(&ui.toasts).build();
     view.add_top_bar(&head);
-    ui.toasts.set_child(Some(&view));
-    w.set_content(Some(&ui.toasts));
+    view.add_bottom_bar(&bar);
+    w.set_content(Some(&view));
 
-    // narrow windows: the mouse on top; low ones: a small one without its caption
+    // narrow windows: the mouse on top; low ones: a small one without its caption; slim ones: the text
+    // of the bar above its buttons
     let place = {
         let (win, split, mouse, caption) = (w.clone(), split.clone(), ui.mouse.clone(), ui.caption.clone());
-        Rc::new(move |narrow: bool, low: bool| {
+        Rc::new(move |narrow: bool, low: bool, slim: bool| {
+            bar.set_orientation(if slim { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal });
             split.set_orientation(if narrow { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal });
             stage.set_size_request(if narrow { -1 } else { 360 }, -1);
             stage.set_spacing(if narrow { 2 } else { 8 });
@@ -404,15 +408,19 @@ pub fn build(app: &adw::Application, world: World) -> Rc<Ui> {
             if narrow { win.remove_css_class("wide") } else { win.add_css_class("wide") }
         })
     };
-    for (when, narrow, low) in
-        [("max-width: 760px", true, false), ("max-width: 760px and max-height: 560px", true, true)]
-    {
+    // the last one that fits counts
+    for (when, low, slim) in [
+        ("max-width: 760px", false, false),
+        ("max-width: 760px and max-height: 560px", true, false),
+        ("max-width: 480px", false, true),
+        ("max-width: 480px and max-height: 560px", true, true),
+    ] {
         let c = adw::BreakpointCondition::parse(when).expect("a valid condition");
         let b = adw::Breakpoint::new(c);
         let p = place.clone();
-        b.connect_apply(move |_| p(narrow, low));
+        b.connect_apply(move |_| p(true, low, slim));
         let p = place.clone();
-        b.connect_unapply(move |_| p(false, false));
+        b.connect_unapply(move |_| p(false, false, false));
         w.add_breakpoint(b);
     }
 

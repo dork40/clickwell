@@ -65,6 +65,15 @@ fn colour_section(ui: &Rc<Ui>) -> gtk::Box {
     end.append(&label("Light on", &[]));
     end.append(&on);
     let b = section("Colour", "", Some(end.upcast_ref()));
+    // the Glorious sometimes stays dark though it takes every colour
+    let dark = dim("Lights dark? Unplug the mouse and plug it back in.");
+    dark.set_margin_bottom(10);
+    b.append(&dark);
+    ui.on_news(move |ui, n| {
+        if n == News::Hardware {
+            dark.set_visible(ui.lit().is_some_and(|i| i.write_only && i.writable));
+        }
+    });
 
     let picks = colours();
     let drops: Vec<(Rgb, gtk::Button)> = COLOURS

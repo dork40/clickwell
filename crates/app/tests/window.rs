@@ -1126,6 +1126,7 @@ async fn glorious(app: &adw::Application, r: &Report, out: &Path) {
     let win = s.ui.window.clone();
     let says = |t: &str| texts(&win).contains(t);
     r.is(says("Light not known yet") && says("can't read this mouse's light"), "an unknown light is not made up");
+    r.is(!says("DPI levels not saved"), "no bar on the page that opens");
     r.is(!says("Follow the power profile"), "nothing is offered that changes this mouse by itself");
     s.shot(out, "glorious-light-unknown").await;
     s.page("pointer").await;
@@ -1135,8 +1136,32 @@ async fn glorious(app: &adw::Application, r: &Report, out: &Path) {
     wait(600).await;
     r.is(s.log.take().is_empty(), "opening, looking around and looking for mice again send nothing");
     s.size(980, 860).await;
-    s.down().await;
     s.shot(out, "glorious-dpi-defaults").await;
+    // his window: tiled, 758x448; and the smallest one
+    let in_reach = |text: &str| {
+        let b = button(&win, text);
+        let at = b.compute_bounds(&win).unwrap();
+        let (x, y) = (f64::from(at.x() + at.width() / 2.0), f64::from(at.y() + at.height() / 2.0));
+        let hit = win.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|w| w == b || w.is_ancestor(&b));
+        hit && at.x() >= 0.0
+            && at.x() + at.width() <= win.width() as f32
+            && at.y() + at.height() <= win.height() as f32
+    };
+    let title_at = || {
+        let t = all::<gtk::Label>(&win).into_iter().find(|l| l.label() == "DPI levels").unwrap();
+        t.compute_bounds(&win).unwrap().y() as i32
+    };
+    s.size(758, 448).await;
+    r.is(says("DPI levels not saved to the mouse yet."), "before the first save it says so");
+    r.is(in_reach("Save to mouse") && button(&win, "Save to mouse").is_sensitive(), "758x448: Save in reach at once");
+    r.is(!says("Undo changes"), "and nothing to undo yet");
+    r.is((0..330).contains(&title_at()), &format!("758x448: the levels come first ({})", title_at()));
+    s.shot(out, "glorious-small-unsaved-new").await;
+    s.page("light").await;
+    r.is(!says("Save to mouse"), "untouched levels don't follow to other pages");
+    r.is(says("Lights dark? Unplug the mouse and plug it back in."), "the hint about dark lights");
+    s.shot(out, "glorious-small-light").await;
+    s.page("pointer").await;
 
     let spins = || all::<gtk::SpinButton>(&win);
     let marks = || {
@@ -1151,7 +1176,20 @@ async fn glorious(app: &adw::Application, r: &Report, out: &Path) {
     let values = || spins().iter().map(|s| s.value() as u32).collect::<Vec<_>>();
     r.is(values() == [400, 800, 1600, 3200] && marks()[2].is_active(), "four levels, 1600 marked");
     spins()[1].set_text("950");
-    r.is(says("Unsaved changes."), "typing shows as unsaved");
+    r.is(says("not saved to the mouse yet") && says("Undo changes"), "typing shows as unsaved");
+    for (w, h) in [(758, 448), (480, 420), (340, 420)] {
+        s.size(w, h).await;
+        r.is(in_reach("Save to mouse") && in_reach("Undo changes"), &format!("{w}x{h}: Save and Undo in reach"));
+        s.shot(out, &format!("glorious-bar-{w}x{h}")).await;
+        s.down().await;
+        r.is(in_reach("Save to mouse") && in_reach("Undo changes"), &format!("{w}x{h}: also scrolled down"));
+        s.shot(out, &format!("glorious-bar-{w}x{h}-down")).await;
+        s.page("buttons").await;
+        r.is(in_reach("Save to mouse") && in_reach("Undo changes"), &format!("{w}x{h}: also on another page"));
+        s.page("pointer").await;
+    }
+    r.is(s.log.take().is_empty(), "and still nothing is sent");
+    s.size(980, 860).await;
     spins()[1].update();
     spins()[2].spin(gtk::SpinType::StepForward, 50.0);
     button(&win, "Add a level").emit_clicked();
@@ -1165,7 +1203,7 @@ async fn glorious(app: &adw::Application, r: &Report, out: &Path) {
     marks()[1].set_active(true);
     all::<gtk::DropDown>(&win).last().unwrap().set_selected(2);
     wait(1500).await;
-    r.is(s.log.take().is_empty() && says("Unsaved changes."), "nothing is sent before Save");
+    r.is(s.log.take().is_empty() && says("not saved to the mouse yet"), "nothing is sent before Save");
     s.ui.look();
     wait(600).await;
     r.is(values() == [400, 950, 1650, 3200, 6400], "looking for mice again keeps the edits");
@@ -1205,11 +1243,19 @@ async fn glorious(app: &adw::Application, r: &Report, out: &Path) {
         "and says no more than that it was sent",
     );
     r.is(!says("Undo changes"), "nothing is left to undo");
+    s.page("light").await;
+    r.is(!says("Save to mouse"), "after saving the bar stays on its page");
+    s.page("pointer").await;
+    r.is(says("No unsaved changes."), "and tells how things are");
+    button(&win, "Save to mouse").emit_clicked();
+    wait(500).await;
+    r.is(s.log.take().len() == 1, "the same list can be saved again");
     s.shot(out, "glorious-dpi").await;
 
     gone(1).emit_clicked();
     wait(150).await;
     r.is(values() == [400, 1650, 3200, 6400] && marks()[1].is_active(), "removing the marked level marks the next");
+    r.is(says("Unsaved DPI changes."), "later edits are called unsaved");
     button(&win, "Undo changes").emit_clicked();
     wait(150).await;
     r.is(values() == [400, 950, 1650, 3200, 6400] && marks()[1].is_active(), "undo goes back to what was sent");
@@ -1264,6 +1310,9 @@ async fn states(app: &adw::Application, r: &Report, out: &Path) {
     for (k, text, file) in want {
         let s = Scene::open(app, k).await;
         r.is(texts(&s.ui.window).contains(text), &format!("{k:?}: {text}"));
+        s.page("pointer").await;
+        r.is(!texts(&s.ui.window).contains("Save to mouse"), &format!("{k:?}: no bar for DPI levels"));
+        s.page("light").await;
         s.shot(out, file).await;
         s.close().await;
     }

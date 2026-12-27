@@ -9,8 +9,9 @@ use clickwell_app::ui::{Ui, World};
 use clickwell_app::window::{self, PAGES};
 use clickwell_core::battery::{self, UpowerDevice};
 use clickwell_core::ctx::{Ctx, Output};
-use clickwell_core::devices::{Caps, Device, Info};
+use clickwell_core::devices::{Caps, Device, Info, glorious::ModelI2};
 use clickwell_core::fakes::{self, FakeHost, FakeMouse, Log};
+use clickwell_core::glorious::{self, Block, Wire};
 use clickwell_core::health::Check;
 use clickwell_core::status::{self, Board, Status};
 use clickwell_core::{backends, keep, settings};
@@ -30,6 +31,31 @@ enum Kind {
     ReadOnly,
     NoMouse,
     NoDesktop,
+    /// The real driver, with a recorder where the mouse would be.
+    Glorious,
+}
+
+/// Writes down each block for a Glorious mouse; fails while the file "unplugged" exists.
+struct Tape(Log, PathBuf);
+
+impl Wire for Tape {
+    fn send(&mut self, blocks: &[Block]) -> std::io::Result<()> {
+        std::thread::sleep(Duration::from_millis(150));
+        if self.1.exists() {
+            self.0.add("refused".into());
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
+        let one = |b: &Block| match b {
+            Block::Performance(p) => {
+                let l: Vec<_> = p.levels.iter().map(|l| l.dpi.to_string()).collect();
+                format!("levels {} on {} at {}", l.join(" "), p.active + 1, p.rate)
+            }
+            Block::Lighting(l) => format!("light {} {:?} {}", l.effect, l.colours[0], l.on_cable),
+            Block::Profile(p) => format!("profile {p}"),
+        };
+        self.0.add(blocks.iter().map(one).collect::<Vec<_>>().join(", "));
+        Ok(())
+    }
 }
 
 struct Scene {
@@ -140,7 +166,11 @@ impl Scene {
         host.reply("gsettings get org.gnome.desktop.peripherals.mouse double-click", "400\n");
         host.reply("gsettings writable org.gnome.desktop.peripherals.mouse double-click", "true\n");
         if kind != Kind::NoMouse {
-            let name = if kind == Kind::Gaming { "logitech-g502-hero" } else { "hyperx-pulsefire-haste" };
+            let name = match kind {
+                Kind::Gaming => "logitech-g502-hero",
+                Kind::Glorious => "glorious-model-i-2-wireless-mouse",
+                _ => "hyperx-pulsefire-haste",
+            };
             host.reply(
                 "hyprctl devices -j",
                 &json!({"mice": [{"name": name}, {"name": "office-mouse"}]}).to_string(),
@@ -164,7 +194,8 @@ impl Scene {
 
         let log = Log::default();
         let l = log.clone();
-        let detect = move |_: &Ctx, _: bool| -> (Vec<Box<dyn Device>>, Vec<String>) {
+        let off = d.join("unplugged");
+        let detect = move |ctx: &Ctx, _: bool| -> (Vec<Box<dyn Device>>, Vec<String>) {
             let mut info = FakeMouse::haste(l.clone()).info().clone();
             let one: Box<dyn Device> = match kind {
                 Kind::NoMouse => return (vec![], vec![]),
@@ -173,6 +204,7 @@ impl Scene {
                     return (vec![], vec![hint.into()]);
                 }
                 Kind::Gaming => Box::new(FakeMouse::gaming(l.clone())),
+                Kind::Glorious => Box::new(ModelI2::new(ctx, Box::new(Tape(l.clone(), off.clone())), true)),
                 Kind::ReadOnly => {
                     info.writable = false;
                     Box::new(FakeMouse::new(info, l.clone()))
@@ -270,6 +302,14 @@ impl Scene {
     async fn size(&self, w: i32, h: i32) {
         self.ui.window.set_default_size(w, h);
         wait(500).await;
+    }
+
+    /// Show the end of the page; a tall window shows all of the DPI levels.
+    async fn down(&self) {
+        for w in all::<gtk::ScrolledWindow>(&self.ui.window) {
+            w.vadjustment().set_value(w.vadjustment().upper());
+        }
+        wait(200).await;
     }
 
     async fn close(self) {
@@ -1081,6 +1121,140 @@ async fn gaming(app: &adw::Application, r: &Report, out: &Path) {
     s.close().await;
 }
 
+async fn glorious(app: &adw::Application, r: &Report, out: &Path) {
+    let s = Scene::open(app, Kind::Glorious).await;
+    let win = s.ui.window.clone();
+    let says = |t: &str| texts(&win).contains(t);
+    r.is(says("Light not known yet") && says("can't read this mouse's light"), "an unknown light is not made up");
+    r.is(!says("Follow the power profile"), "nothing is offered that changes this mouse by itself");
+    s.shot(out, "glorious-light-unknown").await;
+    s.page("pointer").await;
+    r.is(says("DPI levels") && says("maker's defaults, not what is in your mouse"), "defaults are called defaults");
+    r.is(!says("In the mouse"), "and there is no second DPI control");
+    s.ui.look();
+    wait(600).await;
+    r.is(s.log.take().is_empty(), "opening, looking around and looking for mice again send nothing");
+    s.size(980, 860).await;
+    s.down().await;
+    s.shot(out, "glorious-dpi-defaults").await;
+
+    let spins = || all::<gtk::SpinButton>(&win);
+    let marks = || {
+        let on = all::<gtk::CheckButton>(&win);
+        on.into_iter().filter(|c| c.label().is_some_and(|l| l.starts_with("Level"))).collect::<Vec<_>>()
+    };
+    let gone = |i: usize| {
+        let is =
+            |b: &gtk::Button| b.icon_name().is_some_and(|n| n == "user-trash-symbolic") && b.has_css_class("flat");
+        all::<gtk::Button>(&win).into_iter().filter(is).nth(i).unwrap()
+    };
+    let values = || spins().iter().map(|s| s.value() as u32).collect::<Vec<_>>();
+    r.is(values() == [400, 800, 1600, 3200] && marks()[2].is_active(), "four levels, 1600 marked");
+    spins()[1].set_text("950");
+    r.is(says("Unsaved changes."), "typing shows as unsaved");
+    spins()[1].update();
+    spins()[2].spin(gtk::SpinType::StepForward, 50.0);
+    button(&win, "Add a level").emit_clicked();
+    wait(150).await;
+    r.is(values() == [400, 950, 1650, 3200, 6400], "levels are typed, stepped and added");
+    button(&win, "Add a level").emit_clicked();
+    wait(150).await;
+    r.is(!button(&win, "Add a level").is_sensitive() && spins().len() == 6, "six is the most");
+    gone(5).emit_clicked();
+    wait(150).await;
+    marks()[1].set_active(true);
+    all::<gtk::DropDown>(&win).last().unwrap().set_selected(2);
+    wait(1500).await;
+    r.is(s.log.take().is_empty() && says("Unsaved changes."), "nothing is sent before Save");
+    s.ui.look();
+    wait(600).await;
+    r.is(values() == [400, 950, 1650, 3200, 6400], "looking for mice again keeps the edits");
+    s.down().await;
+    s.shot(out, "glorious-dpi-unsaved").await;
+
+    spins()[0].set_text("99999");
+    r.is(says("A DPI is a number from 100 to 26000."), "a number the mouse doesn't have is said");
+    r.is(!button(&win, "Save to mouse").is_sensitive(), "and can't be saved");
+    spins()[0].update();
+    r.is(
+        values()[0] == 400 && button(&win, "Save to mouse").is_sensitive(),
+        "leaving the field brings the old one back",
+    );
+    spins()[0].set_text("");
+    spins()[0].update();
+    r.is(values()[0] == 400, "also when it was emptied");
+
+    std::fs::write(s.ctx.home.join("unplugged"), "").unwrap();
+    button(&win, "Save to mouse").emit_clicked();
+    wait(500).await;
+    r.is(s.log.take() == ["refused"], "without a mouse a save is tried once");
+    r.is(says("the mouse isn't connected. Your changes are still here."), "the error is said");
+    r.is(values() == [400, 950, 1650, 3200, 6400], "and the edits stay");
+    s.shot(out, "glorious-dpi-error").await;
+    std::fs::remove_file(s.ctx.home.join("unplugged")).unwrap();
+    button(&win, "Save to mouse").emit_clicked();
+    button(&win, "Save to mouse").emit_clicked();
+    r.is(says("Sending…"), "a save is shown while it runs");
+    wait(500).await;
+    r.is(
+        s.log.take() == ["levels 400 950 1650 3200 6400 on 2 at 500, profile 1"],
+        "one save is one write of everything",
+    );
+    r.is(
+        says("Sent to mouse.") && says("This is what Clickwell last sent."),
+        "and says no more than that it was sent",
+    );
+    r.is(!says("Undo changes"), "nothing is left to undo");
+    s.shot(out, "glorious-dpi").await;
+
+    gone(1).emit_clicked();
+    wait(150).await;
+    r.is(values() == [400, 1650, 3200, 6400] && marks()[1].is_active(), "removing the marked level marks the next");
+    button(&win, "Undo changes").emit_clicked();
+    wait(150).await;
+    r.is(values() == [400, 950, 1650, 3200, 6400] && marks()[1].is_active(), "undo goes back to what was sent");
+    for _ in 0..4 {
+        gone(0).emit_clicked();
+        wait(100).await;
+    }
+    r.is(values() == [6400] && !gone(0).is_sensitive(), "the last level stays");
+    button(&win, "Undo changes").emit_clicked();
+    wait(150).await;
+    r.is(s.log.take().is_empty(), "none of that is sent");
+    r.is(unnamed(&win).is_empty(), &format!("every control has a name {:?}", unnamed(&win)));
+    s.size(340, 640).await;
+    let fits = win.content().map_or(0, |c| c.measure(gtk::Orientation::Horizontal, -1).0);
+    r.is(fits <= win.width(), &format!("it fits a narrow window ({fits} of {})", win.width()));
+    s.down().await;
+    s.shot(out, "glorious-dpi-narrow").await;
+    s.size(980, 720).await;
+    s.page("light").await;
+    let drops: Vec<gtk::Button> =
+        all::<gtk::Button>(&win).into_iter().filter(|b| b.has_css_class("cw-drop")).collect();
+    drops[5].emit_clicked();
+    r.is(s.ui.mouse.look().rgb == (0x24, 0xd3, 0xe6), "a colour shows in the drawing at once");
+    wait(600).await;
+    r.is(s.log.take() == ["light 4 (36, 211, 230) 100"], "and is sent right away, once");
+    r.is(says("Sent to mouse."), "which is said");
+    drag(&all::<gtk::Scale>(&win)[0], 0.1, 0.8).await;
+    wait(600).await;
+    r.is(s.log.take().len() == 1, "a slider dragged along sends only where it is let go");
+    s.shot(out, "glorious-light").await;
+    std::fs::write(s.ctx.home.join("unplugged"), "").unwrap();
+    drops[0].emit_clicked();
+    wait(600).await;
+    r.is(s.log.take() == ["refused"] && says("The mouse didn't get this."), "a colour that failed isn't called sent");
+    std::fs::remove_file(s.ctx.home.join("unplugged")).unwrap();
+    button(&win, "Send it again").emit_clicked();
+    wait(400).await;
+    r.is(s.log.take() == ["light 4 (255, 122, 60) 100"] && says("Sent to mouse."), "and can be sent again");
+    let kept = glorious::sent_tuning(&s.ctx).unwrap();
+    r.is(kept.levels.len() == 5 && kept.active == 1, "the levels sent are on file, untouched by the light");
+    let store = |c: Vec<Vec<String>>| c.iter().any(|c| c.last().is_some_and(|l| l == "--store-light"));
+    r.is(!store(s.host.take()) && keep::pending(&s.ctx).is_none(), "the HyperX's way of storing isn't used");
+    s.close().await;
+}
+
 async fn states(app: &adw::Application, r: &Report, out: &Path) {
     let want = [
         (Kind::NoMouse, "No mouse found", "state-no-mouse"),
@@ -1136,6 +1310,7 @@ fn main() {
             haste(&app, &r, &out).await;
             left_over(&app, &r).await;
             gaming(&app, &r, &out).await;
+            glorious(&app, &r, &out).await;
             states(&app, &r, &out).await;
             f.set(r.0.get());
             drop(hold);

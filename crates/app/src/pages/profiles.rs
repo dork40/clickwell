@@ -115,7 +115,7 @@ impl Page {
 
         let dpi = adw::SpinRow::with_range(0.0, 26000.0, 50.0);
         dpi.set_title("DPI");
-        dpi.set_subtitle("Only for mice with DPI settings. 0 leaves it alone.");
+        dpi.set_subtitle("Only for mice found through libratbag. 0 leaves it alone.");
         dpi.set_value(int(now.get("dpi")) as f64);
         no_wheel(&dpi);
         let (me, name) = (self.clone(), of.to_owned());

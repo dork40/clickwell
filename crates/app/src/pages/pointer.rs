@@ -1,5 +1,6 @@
 //! Pointer speed, acceleration and scrolling; DPI and report rate where the mouse has them.
 
+use crate::pages::levels;
 use crate::ui::{Later, News, Ui};
 use crate::widgets::*;
 use adw::prelude::*;
@@ -161,5 +162,6 @@ pub fn build(ui: &Rc<Ui>) -> gtk::Widget {
         d.set_visible(false);
     }
     let hw = hardware(ui);
-    page(&[missing.upcast_ref(), d.upcast_ref(), hw.upcast_ref()]).upcast()
+    let levels = levels::build(ui);
+    page(&[missing.upcast_ref(), d.upcast_ref(), hw.upcast_ref(), levels.upcast_ref()]).upcast()
 }

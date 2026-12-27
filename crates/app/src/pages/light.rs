@@ -204,6 +204,9 @@ fn kept(ui: &Rc<Ui>) -> gtk::Box {
     let (looking, chosen) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(None)));
     let (me, c) = (ui.clone(), chosen.clone());
     save.connect_clicked(move |_| {
+        if me.lit().is_some_and(|i| i.write_only) {
+            return me.send_light_again();
+        }
         c.set(Some(Instant::now()));
         me.keep_light();
         me.tell(News::Light);
@@ -211,6 +214,23 @@ fn kept(ui: &Rc<Ui>) -> gtk::Box {
     let look = {
         let b = b.clone();
         move |ui: &Rc<Ui>, chosen: Option<Instant>| {
+            if ui.lit().is_some_and(|i| i.write_only && i.writable) {
+                let sent = ui.light_sent();
+                save.set_label("Send it again");
+                save.set_visible(sent == Some(false) && !ui.light_on_its_way());
+                text.set_label(match sent {
+                    _ if ui.light_on_its_way() => "Sending…",
+                    None => {
+                        "Clickwell can't read this mouse's light. The first change here replaces its colour, \
+                         brightness and effect."
+                    }
+                    Some(true) => "Sent to mouse.",
+                    Some(false) => "The mouse didn't get this.",
+                });
+                b.set_visible(true);
+                return false;
+            }
+            save.set_label("Save it now");
             let native = ui.lit().is_some_and(|i| i.native() && i.writable);
             let fresh = chosen.is_some_and(|t| t.elapsed() < Duration::from_millis(1000));
             // a choice that isn't written down yet: what is known is about the colour before it
@@ -521,7 +541,8 @@ fn power_section(ui: &Rc<Ui>) -> gtk::Box {
     let sec = b.clone();
     ui.on_news(move |ui, n| {
         if n == News::Hardware {
-            sec.set_visible(power::available(ui.ctx()));
+            let by_hand = ui.lit().is_some_and(|i| i.write_only);
+            sec.set_visible(power::available(ui.ctx()) && !by_hand);
             let cfg = power::config(&clickwell_core::effects::load_light(ui.ctx()));
             for (key, d, c) in drops.iter() {
                 c.set(cfg.color(key).and_then(parse_hex).unwrap_or_default());

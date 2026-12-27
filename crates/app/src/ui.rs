@@ -11,7 +11,7 @@ use clickwell_core::devices::{self, Device, Info, Light, same_mouse};
 use clickwell_core::health::{self, Check};
 use clickwell_core::pyjson::{Map, int, text, truthy};
 use clickwell_core::settings::{self, ALL};
-use clickwell_core::{effects, hyperx, keep, polling, units};
+use clickwell_core::{effects, glorious, hyperx, keep, polling, units};
 use gtk::glib;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -42,6 +42,7 @@ pub struct World {
 impl World {
     pub fn real() -> World {
         let ctx = Ctx::real();
+        glorious::watch_battery(&ctx);
         World {
             backend: backends::detect(&ctx).into(),
             ctx,
@@ -187,6 +188,8 @@ pub struct Ui {
     pub follows: Cell<u32>,
     /// The colour to show next. A slow mouse skips the ones in between.
     next_light: Arc<Mutex<Option<Light>>>,
+    /// Lights on their way to a mouse that can't be read.
+    sending: Cell<u32>,
     /// Tell when settings files are written.
     monitors: RefCell<Vec<gtk::gio::FileMonitor>>,
 }
@@ -225,6 +228,7 @@ impl Ui {
             followed: Cell::default(),
             follows: Cell::default(),
             next_light: Arc::default(),
+            sending: Cell::default(),
             monitors: RefCell::default(),
             world,
         })
@@ -292,12 +296,23 @@ impl Ui {
         what: &'static str,
         job: impl FnOnce(&Ctx, &mut dyn Device) -> Result<(), String> + Send + 'static,
     ) {
+        self.with_device_then(hw, what, job, |_| ());
+    }
+
+    fn with_device_then(
+        self: &Rc<Self>,
+        hw: Hardware,
+        what: &'static str,
+        job: impl FnOnce(&Ctx, &mut dyn Device) -> Result<(), String> + Send + 'static,
+        done: impl FnOnce(&Rc<Ui>) + 'static,
+    ) {
         let ctx = self.ctx().clone();
         let run = move || job(&ctx, hw.dev.lock().unwrap_or_else(|e| e.into_inner()).as_mut());
         self.run(&self.usb, run, move |ui, r| {
             if let Err(e) = r {
                 ui.toast(&format!("Couldn't {what}: {e}"));
             }
+            done(ui);
         });
     }
 
@@ -598,7 +613,8 @@ impl Ui {
         f(&mut l);
         let map = effects::with_light(&self.light.borrow(), &l);
         self.light.replace(map);
-        if hw.info.native() {
+        if hw.info.native() || hw.info.write_only {
+            // one write when the choice is made, none while a slider is dragged
             let me = self.clone();
             self.settled(&self.show, SETTLED_MS, Box::new(move || me.show_light(hw)));
             return self.follow_light();
@@ -617,6 +633,21 @@ impl Ui {
 
     fn show_light(self: &Rc<Self>, hw: Hardware) {
         let (map, l) = (self.light.borrow().clone(), self.light_now());
+        if hw.info.write_only {
+            // written down by the driver, and only if the mouse took it
+            let next = self.next_light.clone();
+            *next.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
+            self.sending.set(self.sending.get() + 1);
+            let job = move |_: &Ctx, d: &mut dyn Device| {
+                let l = next.lock().unwrap_or_else(|e| e.into_inner()).take();
+                l.map_or(Ok(()), |l| d.set_light(&l, true))
+            };
+            return self.with_device_then(hw, "change the light", job, |ui| {
+                ui.sending.set(ui.sending.get() - 1);
+                ui.tell(News::Light);
+                ui.describe();
+            });
+        }
         if let Err(e) = effects::store(self.ctx(), &hw.info, &map) {
             self.toast(&format!("Couldn't save the colour: {e}"));
         }
@@ -634,6 +665,24 @@ impl Ui {
         });
     }
 
+    /// For a mouse that can't be read: was the light shown here sent to it? None if none ever was.
+    pub fn light_sent(&self) -> Option<bool> {
+        let last = glorious::sent_light(self.ctx())?;
+        Some(effects::as_light(&last) == self.light_now())
+    }
+
+    pub fn light_on_its_way(&self) -> bool {
+        self.choosing() || self.sending.get() > 0
+    }
+
+    /// Send the shown light once more.
+    pub fn send_light_again(self: &Rc<Self>) {
+        if let Some(hw) = self.hw.borrow().clone().filter(|h| h.info.write_only) {
+            self.show_light(hw);
+            self.tell(News::Light);
+        }
+    }
+
     /// Have the HyperX store what lighting.json says, within about two seconds.
     pub fn keep_light(&self) {
         let rgb = effects::static_rgb(&effects::load_light(self.ctx()));
@@ -644,8 +693,8 @@ impl Ui {
 
     /// lighting.json was changed by another program, like `--light` or the Python app: show that.
     fn light_file_changed(self: &Rc<Self>) {
-        let Some(info) = self.lit().filter(|i| i.native()) else { return };
-        if self.show.waiting() {
+        let Some(info) = self.lit().filter(|i| i.native() || i.write_only) else { return };
+        if self.light_on_its_way() {
             return; // a colour is being chosen here, which is newer
         }
         let new = effects::stored(self.ctx(), &info);
@@ -669,7 +718,8 @@ impl Ui {
     }
 
     pub fn watch_files(self: &Rc<Self>) {
-        let files: [(PathBuf, Changed); 2] = [
+        let files: [(PathBuf, Changed); 3] = [
+            (self.ctx().dir().join(glorious::FILE), Ui::light_file_changed),
             (effects::light_file(self.ctx()), Ui::light_file_changed),
             (settings::path(self.ctx()), Ui::settings_file_changed),
         ];
@@ -743,13 +793,15 @@ impl Ui {
         let (l, lit) = (self.light_now(), self.lit());
         let (effect, motion) = self.effect_now();
         let missing = self.no_mouse();
+        let known =
+            !lit.as_ref().is_some_and(|i| i.write_only) || self.light_sent().is_some() || self.light_on_its_way();
         let s = self.current();
         let remap = clickwell_core::remap::of(settings::entry(&self.state.borrow(), &self.dev.borrow()));
         let native = self.hw.borrow().as_ref().is_none_or(|h| h.info.native());
         let notes = self.page.get() == "buttons";
         self.mouse.change(|m| {
             m.rgb = l.rgb;
-            m.brightness = if lit.is_some() && l.on { l.brightness } else { 0 };
+            m.brightness = if lit.is_some() && l.on && known { l.brightness } else { 0 };
             m.motion = motion;
             m.missing = missing;
             m.wired = native;
@@ -764,6 +816,7 @@ impl Ui {
         let light = match &lit {
             None if !self.looked.get() => "Looking for your mouse…".into(),
             None => "No light to control".into(),
+            Some(_) if !known => "Light not known yet".into(),
             Some(_) if !l.on => "Light off".into(),
             Some(_) if motion == Motion::Still => colour,
             Some(_) if motion == Motion::Rainbow => format!("{effect} at {} %", l.brightness),

@@ -45,7 +45,7 @@ pub const RATES: [u32; 4] = [125, 250, 500, 1000];
 
 /// The maker's effects that work with one colour or none, and their numbers.
 pub const EFFECTS: [(&str, u8); 6] =
-    [("Solid", 4), ("Breathing", 5), ("Seamless breathing", 2), ("Glorious", 1), ("Tail", 6), ("Wave", 8)];
+    [("Solid", 4), ("Breathing", 5), ("Seamless", 2), ("Glorious", 1), ("Tail", 6), ("Wave", 8)];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {

@@ -37,7 +37,7 @@ impl Motion {
         let has = |words: &[&str]| words.iter().any(|w| e.contains(w));
         if has(&["breath", "pulse", "puls"]) {
             Motion::Breathing
-        } else if has(&["rainbow", "cycle", "spectrum", "wave", "random"]) {
+        } else if has(&["rainbow", "cycle", "spectrum", "wave", "random", "glorious", "tail", "seamless"]) {
             Motion::Rainbow
         } else {
             Motion::Still

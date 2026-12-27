@@ -42,10 +42,17 @@ pub fn load_light(ctx: &Ctx) -> Map {
 /// One mouse's saved light: lighting.json for the built-in driver, else its entry in
 /// hardware.json.
 pub fn stored(ctx: &Ctx, info: &Info) -> Map {
+    if info.write_only {
+        return with_plain_defaults(crate::glorious::sent_light(ctx));
+    }
     let m = match info.native() {
         true => read_map(&light_file(ctx)),
         false => read_map(&hardware_file(ctx)).and_then(|m| m.get(&info.id)?.as_object().cloned()),
     };
+    with_plain_defaults(m)
+}
+
+fn with_plain_defaults(m: Option<Map>) -> Map {
     let v = json!({"color": "ffffff", "brightness": 100, "effect": "solid"});
     let mut out = v.as_object().cloned().unwrap_or_default();
     update(&mut out, &m.unwrap_or_default());

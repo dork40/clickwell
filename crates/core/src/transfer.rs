@@ -11,14 +11,15 @@ use std::path::Path;
 
 const FORMAT: &str = "clickwell-settings";
 
-/// Every *.json Clickwell owns, by its name inside the settings folder.
+/// Every *.json Clickwell owns, by its name inside the settings folder. Not what a mouse was last sent:
+/// that is true only here.
 pub fn export_data(ctx: &Ctx) -> Value {
     let mut files = Map::new();
     for sub in ["", "profiles/"] {
         let Ok(rd) = std::fs::read_dir(ctx.dir().join(sub)) else { continue };
         let mut names: Vec<_> = rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
         names.sort();
-        for n in names.iter().filter(|n| n.ends_with(".json")) {
+        for n in names.iter().filter(|n| n.ends_with(".json") && *n != crate::glorious::FILE) {
             let text = std::fs::read_to_string(ctx.dir().join(sub).join(n)).unwrap_or_default();
             if let Ok(v) = serde_json::from_str(&text) {
                 files.insert(format!("{sub}{n}"), v);

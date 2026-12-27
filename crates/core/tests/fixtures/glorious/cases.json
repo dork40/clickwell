@@ -1,0 +1,1274 @@
+[
+ {
+  "name": "profile_receiver_0",
+  "kind": "profile",
+  "conn": "receiver",
+  "profile": 0
+ },
+ {
+  "name": "profile_receiver_1",
+  "kind": "profile",
+  "conn": "receiver",
+  "profile": 1
+ },
+ {
+  "name": "profile_receiver_2",
+  "kind": "profile",
+  "conn": "receiver",
+  "profile": 2
+ },
+ {
+  "name": "perf_receiver_core",
+  "kind": "performance",
+  "conn": "receiver",
+  "profile": 0,
+  "perf": {
+   "stages": [
+    {
+     "dpi": 400,
+     "color": "#FFA40D"
+    },
+    {
+     "dpi": 800,
+     "color": "#26B4FF"
+    },
+    {
+     "dpi": 1600,
+     "color": "#FF2626"
+    },
+    {
+     "dpi": 2400,
+     "color": "#BA01FF"
+    },
+    {
+     "dpi": 3200,
+     "color": "#18B30A"
+    }
+   ],
+   "active_stage": 3,
+   "polling_rate": 1000,
+   "lift_off": 1,
+   "debounce": 2,
+   "motion_sync": false
+  }
+ },
+ {
+  "name": "perf_receiver_max",
+  "kind": "performance",
+  "conn": "receiver",
+  "profile": 2,
+  "perf": {
+   "stages": [
+    {
+     "dpi": 26000,
+     "color": "#010203"
+    },
+    {
+     "dpi": 100,
+     "color": "#FFFFFF"
+    },
+    {
+     "dpi": 12350,
+     "color": "#00FF00"
+    },
+    {
+     "dpi": 5000,
+     "color": "#0000FF"
+    },
+    {
+     "dpi": 650,
+     "color": "#123456"
+    },
+    {
+     "dpi": 19950,
+     "color": "#ABCDEF"
+    },
+    {
+     "dpi": 7777.0,
+     "color": "#FEDCBA"
+    }
+   ],
+   "active_stage": 5,
+   "polling_rate": 125,
+   "lift_off": 2,
+   "debounce": 16,
+   "motion_sync": true
+  }
+ },
+ {
+  "name": "light_receiver_glorious",
+  "kind": "lighting",
+  "conn": "receiver",
+  "profile": 1,
+  "light": {
+   "effect": "glorious",
+   "colors": [
+    "#FF0000"
+   ],
+   "speed": 50,
+   "brightness": 100,
+   "wireless_brightness": 5,
+   "separate_wireless_brightness": true
+  }
+ },
+ {
+  "name": "light_receiver_breathing",
+  "kind": "lighting",
+  "conn": "receiver",
+  "profile": 1,
+  "light": {
+   "effect": "breathing",
+   "colors": [
+    "#FF0000",
+    "#00FF00",
+    "#0000FF",
+    "#FFFF00",
+    "#00FFFF",
+    "#FF00FF",
+    "#FFFFFF"
+   ],
+   "speed": 73,
+   "brightness": 57,
+   "wireless_brightness": 3,
+   "separate_wireless_brightness": true
+  }
+ },
+ {
+  "name": "light_receiver_single_color",
+  "kind": "lighting",
+  "conn": "receiver",
+  "profile": 1,
+  "light": {
+   "effect": "single_color",
+   "colors": [
+    "#12AB34"
+   ],
+   "speed": 0,
+   "brightness": 0,
+   "wireless_brightness": 0,
+   "separate_wireless_brightness": false
+  }
+ },
+ {
+  "name": "light_receiver_off",
+  "kind": "lighting",
+  "conn": "receiver",
+  "profile": 1,
+  "light": {
+   "effect": "off",
+   "colors": [
+    "#FF0000"
+   ],
+   "speed": 100,
+   "brightness": 4,
+   "wireless_brightness": 100,
+   "separate_wireless_brightness": true
+  }
+ },
+ {
+  "name": "light_receiver_wave",
+  "kind": "lighting",
+  "conn": "receiver",
+  "profile": 1,
+  "light": {
+   "effect": "wave",
+   "colors": [
+    "#808080"
+   ],
+   "speed": 5,
+   "brightness": 5,
+   "wireless_brightness": 0,
+   "separate_wireless_brightness": true
+  }
+ },
+ {
+  "name": "keys_receiver_mixed",
+  "kind": "keys",
+  "conn": "receiver",
+  "profile": 2,
+  "layer1": {
+   "left": {
+    "type": "mouse",
+    "fn": "left"
+   },
+   "right": {
+    "type": "mouse",
+    "fn": "right"
+   },
+   "middle": {
+    "type": "media",
+    "fn": "play_pause"
+   },
+   "back": {
+    "type": "key",
+    "key": "KeyC",
+    "mods": [
+     "ctrl"
+    ]
+   },
+   "forward": {
+    "type": "media",
+    "fn": "browser_back"
+   },
+   "home": {
+    "type": "layer_shift"
+   },
+   "dpi_shift": {
+    "type": "dpi",
+    "fn": "shift",
+    "dpi": 450
+   },
+   "dpi_down": {
+    "type": "macro",
+    "slot": 2,
+    "mode": "toggle"
+   },
+   "dpi_up": {
+    "type": "mouse",
+    "fn": "profile_up"
+   }
+  },
+  "layer2": {
+   "left": {
+    "type": "explorer"
+   },
+   "right": {
+    "type": "command"
+   },
+   "middle": {
+    "type": "disabled"
+   },
+   "back": {
+    "type": "battery_check"
+   },
+   "forward": {
+    "type": "media",
+    "fn": "media_player"
+   },
+   "home": {
+    "type": "key",
+    "key": "F12",
+    "mods": [
+     "meta"
+    ]
+   },
+   "dpi_shift": {
+    "type": "dpi",
+    "fn": "cycle_down"
+   },
+   "dpi_down": {
+    "type": "mouse",
+    "fn": "scroll_down"
+   },
+   "dpi_up": {
+    "type": "media",
+    "fn": "volume_up"
+   }
+  }
+ },
+ {
+  "name": "keys_receiver_default",
+  "kind": "keys",
+  "conn": "receiver",
+  "profile": 0,
+  "layer1": {
+   "left": {
+    "type": "mouse",
+    "fn": "left"
+   },
+   "right": {
+    "type": "mouse",
+    "fn": "right"
+   },
+   "middle": {
+    "type": "mouse",
+    "fn": "middle"
+   },
+   "back": {
+    "type": "mouse",
+    "fn": "back"
+   },
+   "forward": {
+    "type": "mouse",
+    "fn": "forward"
+   },
+   "home": {
+    "type": "key",
+    "key": "Home",
+    "mods": []
+   },
+   "dpi_shift": {
+    "type": "dpi",
+    "fn": "shift",
+    "dpi": 1000
+   },
+   "dpi_down": {
+    "type": "dpi",
+    "fn": "stage_down"
+   },
+   "dpi_up": {
+    "type": "dpi",
+    "fn": "stage_up"
+   }
+  },
+  "layer2": {
+   "left": {
+    "type": "disabled"
+   },
+   "right": {
+    "type": "disabled"
+   },
+   "middle": {
+    "type": "disabled"
+   },
+   "back": {
+    "type": "disabled"
+   },
+   "forward": {
+    "type": "disabled"
+   },
+   "home": {
+    "type": "disabled"
+   },
+   "dpi_shift": {
+    "type": "disabled"
+   },
+   "dpi_down": {
+    "type": "disabled"
+   },
+   "dpi_up": {
+    "type": "disabled"
+   }
+  }
+ },
+ {
+  "name": "macro_receiver_hello",
+  "kind": "macro",
+  "conn": "receiver",
+  "slot": 3,
+  "events": [
+   {
+    "key": "KeyH",
+    "action": "press",
+    "delay": 30
+   },
+   {
+    "key": "KeyH",
+    "action": "release",
+    "delay": 1
+   },
+   {
+    "key": "KeyE",
+    "action": "press",
+    "delay": 31
+   },
+   {
+    "key": "KeyE",
+    "action": "release",
+    "delay": 301
+   },
+   {
+    "key": "KeyL",
+    "action": "press",
+    "delay": 32
+   },
+   {
+    "key": "KeyL",
+    "action": "release",
+    "delay": 601
+   },
+   {
+    "key": "KeyL",
+    "action": "press",
+    "delay": 33
+   },
+   {
+    "key": "KeyL",
+    "action": "release",
+    "delay": 901
+   },
+   {
+    "key": "KeyO",
+    "action": "press",
+    "delay": 34
+   },
+   {
+    "key": "KeyO",
+    "action": "release",
+    "delay": 1201
+   },
+   {
+    "key": "Enter",
+    "action": "press",
+    "delay": 35
+   },
+   {
+    "key": "Enter",
+    "action": "release",
+    "delay": 1501
+   },
+   {
+    "key": "MouseLeft",
+    "action": "press",
+    "delay": 36
+   },
+   {
+    "key": "MouseLeft",
+    "action": "release",
+    "delay": 1801
+   },
+   {
+    "key": "MouseRight",
+    "action": "press",
+    "delay": 37
+   },
+   {
+    "key": "MouseRight",
+    "action": "release",
+    "delay": 2101
+   }
+  ]
+ },
+ {
+  "name": "macro_receiver_long",
+  "kind": "macro",
+  "conn": "receiver",
+  "slot": 1,
+  "events": [
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 20000
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   }
+  ]
+ },
+ {
+  "name": "profile_usb_0",
+  "kind": "profile",
+  "conn": "usb",
+  "profile": 0
+ },
+ {
+  "name": "profile_usb_1",
+  "kind": "profile",
+  "conn": "usb",
+  "profile": 1
+ },
+ {
+  "name": "profile_usb_2",
+  "kind": "profile",
+  "conn": "usb",
+  "profile": 2
+ },
+ {
+  "name": "perf_usb_core",
+  "kind": "performance",
+  "conn": "usb",
+  "profile": 0,
+  "perf": {
+   "stages": [
+    {
+     "dpi": 400,
+     "color": "#FFA40D"
+    },
+    {
+     "dpi": 800,
+     "color": "#26B4FF"
+    },
+    {
+     "dpi": 1600,
+     "color": "#FF2626"
+    },
+    {
+     "dpi": 2400,
+     "color": "#BA01FF"
+    },
+    {
+     "dpi": 3200,
+     "color": "#18B30A"
+    }
+   ],
+   "active_stage": 3,
+   "polling_rate": 1000,
+   "lift_off": 1,
+   "debounce": 2,
+   "motion_sync": false
+  }
+ },
+ {
+  "name": "perf_usb_max",
+  "kind": "performance",
+  "conn": "usb",
+  "profile": 2,
+  "perf": {
+   "stages": [
+    {
+     "dpi": 26000,
+     "color": "#010203"
+    },
+    {
+     "dpi": 100,
+     "color": "#FFFFFF"
+    },
+    {
+     "dpi": 12350,
+     "color": "#00FF00"
+    },
+    {
+     "dpi": 5000,
+     "color": "#0000FF"
+    },
+    {
+     "dpi": 650,
+     "color": "#123456"
+    },
+    {
+     "dpi": 19950,
+     "color": "#ABCDEF"
+    }
+   ],
+   "active_stage": 5,
+   "polling_rate": 125,
+   "lift_off": 2,
+   "debounce": 16,
+   "motion_sync": true
+  }
+ },
+ {
+  "name": "light_usb_glorious",
+  "kind": "lighting",
+  "conn": "usb",
+  "profile": 1,
+  "light": {
+   "effect": "glorious",
+   "colors": [
+    "#FF0000"
+   ],
+   "speed": 50,
+   "brightness": 100,
+   "wireless_brightness": 5,
+   "separate_wireless_brightness": true
+  }
+ },
+ {
+  "name": "light_usb_breathing",
+  "kind": "lighting",
+  "conn": "usb",
+  "profile": 1,
+  "light": {
+   "effect": "breathing",
+   "colors": [
+    "#FF0000",
+    "#00FF00",
+    "#0000FF",
+    "#FFFF00",
+    "#00FFFF",
+    "#FF00FF",
+    "#FFFFFF"
+   ],
+   "speed": 73,
+   "brightness": 57,
+   "wireless_brightness": 3,
+   "separate_wireless_brightness": true
+  }
+ },
+ {
+  "name": "light_usb_single_color",
+  "kind": "lighting",
+  "conn": "usb",
+  "profile": 1,
+  "light": {
+   "effect": "single_color",
+   "colors": [
+    "#12AB34"
+   ],
+   "speed": 0,
+   "brightness": 0,
+   "wireless_brightness": 0,
+   "separate_wireless_brightness": false
+  }
+ },
+ {
+  "name": "light_usb_off",
+  "kind": "lighting",
+  "conn": "usb",
+  "profile": 1,
+  "light": {
+   "effect": "off",
+   "colors": [
+    "#FF0000"
+   ],
+   "speed": 100,
+   "brightness": 4,
+   "wireless_brightness": 100,
+   "separate_wireless_brightness": true
+  }
+ },
+ {
+  "name": "light_usb_wave",
+  "kind": "lighting",
+  "conn": "usb",
+  "profile": 1,
+  "light": {
+   "effect": "wave",
+   "colors": [
+    "#808080"
+   ],
+   "speed": 5,
+   "brightness": 5,
+   "wireless_brightness": 0,
+   "separate_wireless_brightness": true
+  }
+ },
+ {
+  "name": "keys_usb_mixed",
+  "kind": "keys",
+  "conn": "usb",
+  "profile": 2,
+  "layer1": {
+   "left": {
+    "type": "mouse",
+    "fn": "left"
+   },
+   "right": {
+    "type": "mouse",
+    "fn": "right"
+   },
+   "middle": {
+    "type": "media",
+    "fn": "play_pause"
+   },
+   "back": {
+    "type": "key",
+    "key": "KeyC",
+    "mods": [
+     "ctrl"
+    ]
+   },
+   "forward": {
+    "type": "media",
+    "fn": "browser_back"
+   },
+   "home": {
+    "type": "layer_shift"
+   },
+   "dpi_shift": {
+    "type": "dpi",
+    "fn": "shift",
+    "dpi": 450
+   },
+   "dpi_down": {
+    "type": "macro",
+    "slot": 2,
+    "mode": "toggle"
+   },
+   "dpi_up": {
+    "type": "mouse",
+    "fn": "profile_up"
+   }
+  },
+  "layer2": {
+   "left": {
+    "type": "explorer"
+   },
+   "right": {
+    "type": "command"
+   },
+   "middle": {
+    "type": "disabled"
+   },
+   "back": {
+    "type": "battery_check"
+   },
+   "forward": {
+    "type": "media",
+    "fn": "media_player"
+   },
+   "home": {
+    "type": "key",
+    "key": "F12",
+    "mods": [
+     "meta"
+    ]
+   },
+   "dpi_shift": {
+    "type": "dpi",
+    "fn": "cycle_down"
+   },
+   "dpi_down": {
+    "type": "mouse",
+    "fn": "scroll_down"
+   },
+   "dpi_up": {
+    "type": "media",
+    "fn": "volume_up"
+   }
+  }
+ },
+ {
+  "name": "keys_usb_default",
+  "kind": "keys",
+  "conn": "usb",
+  "profile": 0,
+  "layer1": {
+   "left": {
+    "type": "mouse",
+    "fn": "left"
+   },
+   "right": {
+    "type": "mouse",
+    "fn": "right"
+   },
+   "middle": {
+    "type": "mouse",
+    "fn": "middle"
+   },
+   "back": {
+    "type": "mouse",
+    "fn": "back"
+   },
+   "forward": {
+    "type": "mouse",
+    "fn": "forward"
+   },
+   "home": {
+    "type": "key",
+    "key": "Home",
+    "mods": []
+   },
+   "dpi_shift": {
+    "type": "dpi",
+    "fn": "shift",
+    "dpi": 1000
+   },
+   "dpi_down": {
+    "type": "dpi",
+    "fn": "stage_down"
+   },
+   "dpi_up": {
+    "type": "dpi",
+    "fn": "stage_up"
+   }
+  },
+  "layer2": {
+   "left": {
+    "type": "disabled"
+   },
+   "right": {
+    "type": "disabled"
+   },
+   "middle": {
+    "type": "disabled"
+   },
+   "back": {
+    "type": "disabled"
+   },
+   "forward": {
+    "type": "disabled"
+   },
+   "home": {
+    "type": "disabled"
+   },
+   "dpi_shift": {
+    "type": "disabled"
+   },
+   "dpi_down": {
+    "type": "disabled"
+   },
+   "dpi_up": {
+    "type": "disabled"
+   }
+  }
+ },
+ {
+  "name": "macro_usb_hello",
+  "kind": "macro",
+  "conn": "usb",
+  "slot": 3,
+  "events": [
+   {
+    "key": "KeyH",
+    "action": "press",
+    "delay": 30
+   },
+   {
+    "key": "KeyH",
+    "action": "release",
+    "delay": 1
+   },
+   {
+    "key": "KeyE",
+    "action": "press",
+    "delay": 31
+   },
+   {
+    "key": "KeyE",
+    "action": "release",
+    "delay": 301
+   },
+   {
+    "key": "KeyL",
+    "action": "press",
+    "delay": 32
+   },
+   {
+    "key": "KeyL",
+    "action": "release",
+    "delay": 601
+   },
+   {
+    "key": "KeyL",
+    "action": "press",
+    "delay": 33
+   },
+   {
+    "key": "KeyL",
+    "action": "release",
+    "delay": 901
+   },
+   {
+    "key": "KeyO",
+    "action": "press",
+    "delay": 34
+   },
+   {
+    "key": "KeyO",
+    "action": "release",
+    "delay": 1201
+   },
+   {
+    "key": "Enter",
+    "action": "press",
+    "delay": 35
+   },
+   {
+    "key": "Enter",
+    "action": "release",
+    "delay": 1501
+   },
+   {
+    "key": "MouseLeft",
+    "action": "press",
+    "delay": 36
+   },
+   {
+    "key": "MouseLeft",
+    "action": "release",
+    "delay": 1801
+   },
+   {
+    "key": "MouseRight",
+    "action": "press",
+    "delay": 37
+   },
+   {
+    "key": "MouseRight",
+    "action": "release",
+    "delay": 2101
+   }
+  ]
+ },
+ {
+  "name": "macro_usb_long",
+  "kind": "macro",
+  "conn": "usb",
+  "slot": 1,
+  "events": [
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 20000
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "press",
+    "delay": 7
+   },
+   {
+    "key": "Space",
+    "action": "release",
+    "delay": 7
+   }
+  ]
+ }
+]

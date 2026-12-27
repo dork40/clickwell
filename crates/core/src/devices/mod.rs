@@ -1,6 +1,7 @@
-//! Mice with settings of their own. Providers, best first: built-in driver, libratbag, OpenRGB.
+//! Mice with settings of their own. Providers, best first: built-in drivers, libratbag, OpenRGB.
 //! A mouse found by two of them is listed once, by the better one.
 
+pub mod glorious;
 pub mod native;
 pub mod openrgb;
 pub mod ratbag;
@@ -17,6 +18,8 @@ pub struct Caps {
     pub dpi: bool,
     pub rate: bool,
     pub buttons: bool,
+    /// A list of DPI levels and a report rate that are only written together.
+    pub levels: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -30,6 +33,9 @@ pub struct Info {
     pub default_effect: String,
     /// False when the udev rule is missing.
     pub writable: bool,
+    /// It can't be read and keeps everything it is sent. Sent to only when somebody changes something here,
+    /// never by profiles, the power mode or a start; what is shown is what Clickwell last sent.
+    pub write_only: bool,
 }
 
 impl Info {
@@ -52,6 +58,22 @@ impl Default for Light {
     fn default() -> Self {
         Light { rgb: (255, 255, 255), brightness: 100, effect: None, on: true }
     }
+}
+
+/// One step of the DPI button, and the colour the mouse shows for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Level {
+    pub dpi: u32,
+    pub rgb: Rgb,
+}
+
+/// Written to the mouse as a whole (`Caps::levels`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tuning {
+    pub levels: Vec<Level>,
+    /// The level that is on after writing.
+    pub active: usize,
+    pub rate: u32,
 }
 
 fn no<T>() -> Res<T> {
@@ -81,6 +103,13 @@ pub trait Device: Send {
         None
     }
     fn set_rate(&mut self, _hz: u32) -> Res<()> {
+        no()
+    }
+    /// What was last written, None if nothing was.
+    fn tuning(&mut self) -> Option<Tuning> {
+        None
+    }
+    fn set_tuning(&mut self, _t: &Tuning) -> Res<()> {
         no()
     }
     /// (index, current action key)
@@ -123,10 +152,10 @@ pub fn detect(ctx: &Ctx, with_openrgb: bool) -> (Vec<Box<dyn Device>>, Vec<Strin
     if !ctx.var("CLICKWELL_NO_HARDWARE").is_empty() {
         return (vec![], vec![]);
     }
-    let native = native::probe(ctx);
+    let (native, glorious) = (native::probe(ctx), glorious::probe(ctx));
     let (rb, hint) = ratbag::probe();
     let mut hints: Vec<String> = hint.into_iter().collect();
-    let mut groups = vec![native, rb];
+    let mut groups = vec![native, glorious, rb];
     if with_openrgb {
         let (rgb, hint) = openrgb::probe(ctx);
         groups.push(rgb);

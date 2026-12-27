@@ -231,6 +231,7 @@ impl<S: Read + Write> OpenRgbMouse<S> {
             default_effect: still.or_else(|| effects.first().cloned()).unwrap_or_default(),
             effects,
             writable: true,
+            write_only: false,
         };
         OpenRgbMouse { client, index, ctl, info }
     }

@@ -112,10 +112,11 @@ impl FakeMouse {
             provider: "libratbag",
             name: "Logitech G502 HERO".into(),
             id: "ratbag:usb:046d:c08b:0".into(),
-            caps: Caps { lighting: true, effects: true, dpi: true, rate: true, buttons: true },
+            caps: Caps { lighting: true, effects: true, dpi: true, rate: true, buttons: true, levels: false },
             default_effect: "Solid".into(),
             effects,
             writable: true,
+            write_only: false,
         };
         Self::new(info, log)
     }

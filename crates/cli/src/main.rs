@@ -18,7 +18,8 @@ Without a command, opens the window.
   --status [NAME]        print 1 if that profile is switched on, else 0
   --power-state NAME     show the colour of quiet, balanced, performance, game or turbo; auto to stop
   --light RRGGBB [%]     colour of a HyperX Pulsefire Haste, stored in it within about
-                         two seconds; the pointer stops once, for about a second
+                         two seconds; the pointer stops once, for about a second.
+                         Without one: of a Glorious Model I 2 Wireless, at once
   --light off            light off, the same way
   --click-mode MODE      what a press counts as, for all mice; prints the mode it is in then.
                          single: one press is one click. butterfly: every press counts.
@@ -90,8 +91,9 @@ fn light(ctx: &Ctx, colour: Option<&str>, percent: Option<&str>) -> i32 {
         eprintln!("usage: clickwell --light RRGGBB [brightness%] | off   (sets and saves to the mouse)");
         return 2;
     };
-    let info = match devices::native::probe(ctx).pop() {
-        None => return fail(1, "HyperX Pulsefire Haste not connected"),
+    let mut found = devices::native::probe(ctx).pop().or_else(|| devices::glorious::probe(ctx).pop());
+    let info = match &found {
+        None => return fail(1, "no HyperX Pulsefire Haste or Glorious Model I 2 connected"),
         Some(d) if !d.info().writable => return fail(1, "no permission (the udev rule is missing)"),
         Some(d) => d.info().clone(),
     };
@@ -101,6 +103,9 @@ fn light(ctx: &Ctx, colour: Option<&str>, percent: Option<&str>) -> i32 {
     l.on = rgb != (0, 0, 0) && brightness > 0;
     if l.on {
         (l.rgb, l.brightness) = (rgb, brightness.clamp(5, 100));
+    }
+    if let Some(d) = found.as_mut().filter(|_| info.write_only) {
+        return d.set_light(&l, true).map_or_else(|e| fail(1, e), |()| 0);
     }
     let map = effects::with_light(&old, &l);
     match effects::store(ctx, &info, &map).and_then(|()| keep::choose(ctx, effects::static_rgb(&map))) {

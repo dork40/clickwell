@@ -3,11 +3,14 @@
 
 use crate::backends;
 use crate::ctx::Ctx;
+use crate::glorious;
 use crate::settings::write_atomic;
 use std::time::Duration;
 
 const RULE: &str = "70-clickwell-hyperx.rules";
 const RULE_TEXT: &str = include_str!("../../../data/70-clickwell-hyperx.rules");
+const GLORIOUS: &str = "70-clickwell-glorious.rules";
+const GLORIOUS_TEXT: &str = include_str!("../../../data/70-clickwell-glorious.rules");
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Check {
@@ -89,6 +92,30 @@ pub fn checks(ctx: &Ctx) -> Vec<Check> {
         fix: if ok { vec![] } else { shell(script) },
         optional: true,
     });
+
+    // only for those who have one: the list stays short
+    if let Some((path, _)) = glorious::node(ctx) {
+        let ruled = rule_installed(ctx, GLORIOUS) || rule_installed(ctx, "71-clickwell-rs-glorious.rules");
+        let ok = glorious::writable(&path);
+        let script = format!(
+            "printf '%s' {} > /etc/udev/rules.d/{GLORIOUS} && udevadm control --reload && \
+             udevadm trigger --subsystem-match=hidraw --action=change",
+            quote(GLORIOUS_TEXT)
+        );
+        out.push(Check {
+            id: "udev-glorious",
+            title: "Glorious udev rule",
+            ok,
+            detail: match (ok, ruled) {
+                (true, _) => "OK",
+                (_, true) => "Installed. Unplug the mouse and plug it in again.",
+                _ => "Lets Clickwell change the light and DPI of a Glorious Model I 2 without root.",
+            }
+            .into(),
+            fix: if ok { vec![] } else { shell(script) },
+            optional: true,
+        });
+    }
 
     let rw = rustix::fs::Access::READ_OK | rustix::fs::Access::WRITE_OK;
     let ok = rustix::fs::access(ctx.root.join("dev/uinput"), rw).is_ok() && in_group(ctx, "input");

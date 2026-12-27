@@ -177,6 +177,7 @@ impl<B: Bus> RatbagMouse<B> {
             dpi: !m.dpi_choices().is_empty(),
             rate: m.rate_choices().len() > 1,
             buttons: m.buttons().iter().any(|b| b.1 != "none"), // all "none": can't remap
+            levels: false,
         };
         m
     }

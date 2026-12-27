@@ -43,5 +43,6 @@ package() {
     install -Dm644 "data/$id.desktop" -t "$pkgdir/usr/share/applications/"
     install -Dm644 "data/$id.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
     install -Dm644 data/70-clickwell-hyperx.rules "$pkgdir/usr/lib/udev/rules.d/71-clickwell-rs-hyperx.rules"
+    install -Dm644 data/70-clickwell-glorious.rules "$pkgdir/usr/lib/udev/rules.d/71-clickwell-rs-glorious.rules"
     install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

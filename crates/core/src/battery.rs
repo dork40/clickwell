@@ -1,6 +1,7 @@
 //! Charge of wireless mice and keyboards, from the kernel and UPower, without duplicates.
 
 use crate::ctx::Ctx;
+use crate::glorious;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -156,6 +157,10 @@ pub fn levels(ctx: &Ctx) -> Vec<Battery> {
         d => d.into(),
     };
     let mut all = from_sysfs(&dir);
+    if let Some(p) = glorious::battery(ctx) {
+        let id = "glorious-i2".into();
+        all.push(Battery::new(glorious::NAME.into(), p.into(), "Discharging", "mouse", "receiver", id));
+    }
     all.extend(from_upower(upower().unwrap_or_default())); // no UPower: fine
     unique(all)
 }

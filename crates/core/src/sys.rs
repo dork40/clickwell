@@ -1,4 +1,4 @@
-//! The only unsafe code in Clickwell: a USB control transfer, making a virtual mouse, `alarm(2)`, the
+//! The only unsafe code in Clickwell: a USB control transfer, a HID feature report, making a virtual mouse, `alarm(2)`, the
 //! clock of an input device, realtime priority.
 #![allow(unsafe_code)]
 
@@ -77,6 +77,16 @@ impl Drop for Claim<'_> {
     fn drop(&mut self) {
         let _ = self.ioctl(USBDEVFS_CLAIM[1]);
     }
+}
+
+/// `HIDIOCSFEATURE`: send one feature report (its number is the first byte) through an open hidraw node.
+/// There is deliberately no counterpart that reads one: the mouse this is for hangs on it.
+pub fn hid_set_feature(dev: &File, report: &[u8; 64]) -> io::Result<()> {
+    const REQUEST: u64 = (3 << 30) | (64 << 16) | ((b'H' as u64) << 8) | 6;
+    let mut b = *report;
+    // SAFETY: the request's size is the size of `b`, which is ours and outlives the call.
+    let n = unsafe { libc::ioctl(dev.as_raw_fd(), REQUEST as libc::Ioctl, b.as_mut_ptr()) };
+    if n < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
 /// Have the kernel end this process with SIGALRM in `seconds` (0 cancels). The filter arms it

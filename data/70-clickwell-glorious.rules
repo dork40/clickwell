@@ -1,0 +1,3 @@
+# Clickwell: let the logged-in user change the settings of a Glorious Model I 2 Wireless, on its cable
+# (USB 093a:821a) or its receiver (093a:821d). Interface 1 only; interface 0 is a keyboard.
+ACTION!="remove", SUBSYSTEM=="hidraw", ATTRS{bInterfaceNumber}=="01", ATTRS{modalias}=="usb:v093Ap821A*|usb:v093Ap821D*", TAG+="uaccess"

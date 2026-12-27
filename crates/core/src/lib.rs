@@ -17,6 +17,9 @@ pub mod fakes;
 #[cfg(test)]
 mod feel_tests;
 pub mod filter;
+pub mod glorious;
+#[cfg(test)]
+mod glorious_tests;
 pub mod health;
 pub mod hyperx;
 mod input;

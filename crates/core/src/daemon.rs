@@ -25,12 +25,13 @@ type Boxed = Box<dyn Device>;
 /// Finds the mouse to use for DPI and lighting.
 pub type FindDevice = Box<dyn FnMut() -> Option<Boxed> + Send>;
 
-/// The first mouse with DPI or lighting. OpenRGB is left out: it would need its server running.
+/// The first mouse with DPI or lighting. OpenRGB is left out: it would need its server running. So are
+/// mice that keep all they are sent: those change only by hand.
 pub fn find_device(ctx: &Ctx) -> FindDevice {
     let ctx = ctx.clone();
     Box::new(move || {
         let (devs, _) = devices::detect(&ctx, false);
-        devs.into_iter().find(|d| d.info().caps.dpi || d.info().caps.lighting)
+        devs.into_iter().find(|d| !d.info().write_only && (d.info().caps.dpi || d.info().caps.lighting))
     })
 }
 
@@ -164,6 +165,7 @@ pub fn run(ctx: &Ctx) -> i32 {
         }
         Err(e) => eprintln!("clickwell: {e}"),
     }
+    crate::glorious::watch_battery(ctx);
     let mut d = Daemon::new(ctx, backends::detect(ctx), find_device(ctx));
     if ctx.var("CLICKWELL_NO_TRAY") != "1" {
         d.tray = Some(tray::start(tx.clone()));

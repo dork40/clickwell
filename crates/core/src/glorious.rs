@@ -312,7 +312,7 @@ impl Tuning {
     }
 
     pub fn check(&self) -> Result<(), String> {
-        let fits = |l: &Level| (DPI.0..=DPI.1).contains(&l.dpi) && l.dpi % DPI.2 == 0;
+        let fits = |l: &Level| (DPI.0..=DPI.1).contains(&l.dpi) && l.dpi.is_multiple_of(DPI.2);
         if self.levels.is_empty() || self.levels.len() > MOST_LEVELS {
             Err(format!("the mouse holds 1 to {MOST_LEVELS} DPI levels"))
         } else if !self.levels.iter().all(fits) {

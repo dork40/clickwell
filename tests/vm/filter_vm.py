@@ -32,8 +32,11 @@ def host():
     else:
         subprocess.run(["cargo", "build", "-j3", "--release", "-p", "clickwell-cli", "--features", "clickwell-core/fakes",
                         "--target-dir", str(REPO / "target/vm")], cwd=REPO, check=True)
-    rel = os.uname().release
-    mods = Path("/usr/lib/modules") / rel
+    subprocess.run(["cargo", "build", "-j3", "--release", "-p", "clickwell-core", "--example", "glorious_levels",
+                    "--features", "fakes", "--target-dir", str(REPO / "target/vm")], cwd=REPO, check=True)
+    mods = Path("/usr/lib/modules") / os.uname().release
+    if not mods.is_dir():        # the kernel was updated and this one still runs: test with the new one
+        mods = max((p.parent for p in Path("/usr/lib/modules").glob("*/vmlinuz")), key=lambda p: p.stat().st_mtime)
     kernel = next(p for p in (mods / "vmlinuz", *Path("/boot").glob("vmlinuz-*")) if os.access(p, os.R_OK))
     with tempfile.TemporaryDirectory(prefix="cw-vm-") as t:
         root = Path(t) / "root"
@@ -80,6 +83,7 @@ def host():
             if w.startswith("/"):
                 add(w)
         shutil.copy2(binary, root / "clickwell-rs")
+        shutil.copy2(REPO / "target/vm/release/examples/glorious_levels", root / "glorious_levels")
         shutil.copytree(src / "clickwell", root / "py/clickwell", ignore=shutil.ignore_patterns("__pycache__", "icons"))
         shutil.copy2(__file__, root / "vm.py")
         (root / "only").write_text(sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else "")
@@ -128,6 +132,83 @@ class UsbMouse:
 
     def close(self):
         os.close(self.fd)
+
+
+class GloriousMouse:
+    """A Glorious Model I 2 Wireless, on its cable or through its receiver: both parts, with the real mouse's
+    own descriptors. Takes settings like the real one and writes down what comes and when; asking it for
+    a report is counted, because the real one hangs on that."""
+    NAME = "GLORIOUS Model I 2 Wireless"
+    KEYS = bytes.fromhex("05010906a101050719e029e71500250175019508810295017508810195057501050819012905910295017503910195"
+                         "067508150026ff00050719002aff008100c0")
+    MAIN = bytes.fromhex("0600ff0901a10125ff7508953f85030901b102c005010902a10185010901a100050919012907150025019507750181"
+                         "0295017501810105010930093116018026ff7f75109502810609381581257f7508950181060601ff09f175089505150026ff"
+                         "008100c0c0050c0901a101850419002a9c021500269c02751095018100c005010980a10185051a81002a8300150025017501"
+                         "9503810295058101c00600ff0a00ffa1018506150026ff000930750895078102c0")
+
+    def __init__(self, link, answer=lambda n: 0):
+        import struct
+        import threading
+        self.got, self.asked, self.answer = [], 0, answer
+        product, self.phys = {"cable": (0x821A, "usb-glorious-1"), "receiver": (0x821D, "usb-glorious-2")}[link]
+        self.fds = []
+        for i, parts in enumerate((self.KEYS, self.MAIN)):
+            fd = os.open("/dev/uhid", os.O_RDWR)
+            os.write(fd, struct.pack("<I128s64s64sHHIIII4096s", 11, self.NAME.encode(), f"{self.phys}/input{i}".encode(), b"",
+                                     len(parts), 3, 0x093A, product, 0, 0, parts))
+            self.fds.append(fd)
+        self.over = False
+        self.threads = [threading.Thread(target=self.serve, args=(fd, i)) for i, fd in enumerate(self.fds)]
+        for t in self.threads:
+            t.start()
+        time.sleep(0.4)
+
+    def serve(self, fd, part):
+        import select
+        import struct
+        while not self.over:
+            if not select.select([fd], [], [], 0.05)[0]:
+                continue
+            e = os.read(fd, 4380)
+            kind = struct.unpack_from("<I", e)[0]
+            if kind == 13:                   # UHID_SET_REPORT: id, number, type, size, data
+                ident, number, sort, size = struct.unpack_from("<IBBH", e, 4)
+                self.got.append((time.monotonic(), part, number, sort, e[12:12 + size]))
+                error = self.answer(len(self.got))
+                os.write(fd, struct.pack("<IIH", 14, ident, error).ljust(4380, b"\0"))
+            elif kind == 9:                  # UHID_GET_REPORT
+                self.asked += 1
+                os.write(fd, struct.pack("<IIHH", 10, struct.unpack_from("<I", e, 4)[0], 5, 0).ljust(4380, b"\0"))
+
+    def send(self, report):
+        import struct
+        os.write(self.fds[1], struct.pack("<IH", 12, len(report)) + report.ljust(4096, b"\0"))
+
+    def move(self, x, y=0, buttons=0):
+        import struct
+        self.send(struct.pack("<BBhhb5x", 1, buttons, x, y, 0))
+
+    def take(self):
+        """What came since the last time, as hex without the zeros at the end; anything odd is said."""
+        got, self.got = self.got, []
+        self.times = [t for t, *_ in got]
+        odd = [g[1:4] + (len(g[4]),) for g in got if g[1:4] != (1, 3, 0) or len(g[4]) != 64]
+        return [g[4].rstrip(b"\0").hex() for g in got] + [f"odd {o}" for o in odd]
+
+    def node(self):
+        """Its settings part under /dev, found by where it is plugged in."""
+        for h in Path("/sys/class/hidraw").iterdir():
+            if f"HID_PHYS={self.phys}/input1\n" in (h / "device/uevent").read_text():
+                return Path("/dev") / h.name
+
+    def close(self):
+        if not self.over:
+            self.over = True
+            for t in self.threads:
+                t.join()
+            for fd in self.fds:
+                os.close(fd)
+            time.sleep(0.3)
 
 
 def libinput_presses(node, ready, until):
@@ -1005,6 +1086,170 @@ class Guest:
                 return False
         return True
 
+    # -------------------------------------------------------- Glorious Model I 2 Wireless
+    # made with the reference builder of github.com/Krodity/glorious-i2 (MIT), zeros at the end left out
+    WANT = {
+        "cable": {
+            "levels": ["0304fa010105010a03000000000000000800ffa40d00000013000102030000002100ff2626000000400018b30a0000000802ba01ff", "0301fa01"],
+            "light": ["0302fa01040a0c010a0c000000000000ff7a3c", "0301fa01"],
+        },
+        "receiver": {
+            "levels": ["0304fb00010105010a03000800ffa40d", "0304fb010113000102032100ff2626", "0304fb0201400018b30a0802ba01ff", "0304fb0301", "0301fb01"],
+            "light": ["0302fb0001040a0c010a0cff7a3c", "0302fb010104", "0302fb020104", "0301fb01"],
+        },
+    }
+    LEVELS = ["500", "1", "400:ffa40d", "950:010203", "1650:ff2626", "3200:18b30a", "26000:ba01ff"]
+    SENT = Path("/root/.config/clickwell/glorious-i2.json")
+
+    def tell(self, *cmd, **kw):
+        """A program's last line and its exit code."""
+        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30, **kw)
+        return (p.stdout.strip().splitlines() or [""])[-1], p.returncode
+
+    def glorious_light(self, **kw):
+        return self.tell("/clickwell-rs", "--light", "ff7a3c", "60", **kw)
+
+    def t_glorious_gets_the_right_bytes_on_cable_and_receiver(self):
+        if self.which != "rust":
+            return None
+        ok = True
+        for link, want in self.WANT.items():
+            self.SENT.unlink(missing_ok=True)
+            m = GloriousMouse(link)
+            try:
+                for what, run in (("light", self.glorious_light), ("levels", lambda: self.tell("/glorious_levels", *self.LEVELS))):
+                    self.SENT.unlink(missing_ok=True)       # the first of its kind also picks the profile
+                    said, got = run(), m.take()
+                    gaps = [round((b - a) * 1000) for a, b in zip(m.times, m.times[1:])]
+                    least = {"light": 100 if link == "cable" else 120, "levels": 150}[what]
+                    fine = got == want[what] and said[1] == 0 and all(g >= least for g in gaps) and self.SENT.exists()
+                    say(f"     {link} {what}: {len(got)} reports, ms between them {gaps}, as wanted: {fine}")
+                    if not fine:
+                        say("     got", *got, "said", *said)
+                    ok &= fine
+                ok &= m.asked == 0
+                say(f"     asked for a report {m.asked} times")
+            finally:
+                m.close()
+        return ok
+
+    def t_glorious_hears_nothing_until_something_is_changed(self):
+        if self.which != "rust":
+            return None
+        self.SENT.unlink(missing_ok=True)
+        self.write("lighting.json", {"color": "00ff00", "brightness": 100, "effect": "solid", "soft_effect": "rainbow"})
+        m, daemon = GloriousMouse("receiver"), None
+        try:
+            self.start({"*": {"debounce_ms": 10}})
+            daemon = subprocess.Popen(["/clickwell-rs", "--daemon"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(3)
+            before = json.loads(self.tell("/clickwell-rs", "--battery")[0] or "[]")
+            m.send(bytes([6, 0xF6, 2]).ljust(8, b"\0"))      # other messages aren't a charge
+            m.send(bytes([6, 0xFB, 58, 1]).ljust(8, b"\0"))
+            time.sleep(0.5)
+            after = json.loads(self.tell("/clickwell-rs", "--battery")[0] or "[]")
+            for cmd in ("--health", "--status"):
+                self.tell("/clickwell-rs", cmd)
+            got = m.take()
+            say("     sent:", got or "nothing", "| asked", m.asked, "| battery", json.dumps(before), "then", json.dumps(after))
+            return got == [] and m.asked == 0 and before == [] and [b["percent"] for b in after] == [58]
+        finally:
+            if daemon:
+                daemon.kill()
+                daemon.wait()
+            m.close()
+
+    def t_glorious_with_cable_and_receiver_is_one_mouse(self):
+        if self.which != "rust":
+            return None
+        near, far = GloriousMouse("receiver"), GloriousMouse("cable")
+        try:
+            said = self.tell("/glorious_levels", *self.LEVELS)       # says so if there are two
+            both = (far.take(), near.take())
+            far.close()
+            self.SENT.unlink()
+            after = self.tell("/glorious_levels", *self.LEVELS)
+            say("     with both:", *said, "| after pulling the cable:", *after)
+            return said == after == ("sent", 0) and both == (self.WANT["cable"]["levels"], []) \
+                and near.take() == self.WANT["receiver"]["levels"]
+        finally:
+            near.close()
+            far.close()
+
+    def t_glorious_without_permission_or_unplugged_says_so(self):
+        if self.which != "rust":
+            return None
+        m, res = GloriousMouse("receiver"), {}
+        try:
+            self.SENT.unlink(missing_ok=True)
+            os.makedirs("/tmp/nobody", exist_ok=True)
+            os.chmod("/tmp/nobody", 0o777)
+            os.chmod(m.node(), 0o600)
+            env = {**os.environ, "HOME": "/tmp/nobody"}
+            res["no permission"] = self.tell("/glorious_levels", *self.LEVELS, user=65534, group=65534, extra_groups=[], env=env)
+            none = m.take()
+            os.chmod(m.node(), 0o666)        # what the udev rule does for whoever sits there
+            res["with it"] = self.tell("/glorious_levels", *self.LEVELS, user=65534, group=65534, extra_groups=[], env=env)
+            some = m.take() == self.WANT["receiver"]["levels"]
+            m.answer = lambda n: 5 if n == 2 else 0
+            res["second part refused"] = self.tell("/glorious_levels", *self.LEVELS)
+            two = len(m.take())
+            m.answer = lambda n: 0
+            p = subprocess.Popen(["/glorious_levels", *self.LEVELS], stdout=subprocess.PIPE, text=True)
+            while not m.got:
+                time.sleep(0.005)
+            m.close()                        # pulled out after the first part
+            res["pulled out"] = (p.communicate(timeout=20)[0].strip(), p.returncode)
+            cut = len(m.take())
+            res["not there"] = self.tell("/glorious_levels", *self.LEVELS)
+            say("     ", json.dumps(res), "| parts that came:", len(none), two, cut, "| remembered:", self.SENT.exists())
+            half = "the mouse was plugged in or out meanwhile and may have only a part of it"
+            return none == [] and some and (two, cut) == (2, 1) and not self.SENT.exists() \
+                and res["no permission"] == ("no permission (the udev rule is missing)", 1) and res["with it"] == ("sent", 0) \
+                and res["second part refused"] == res["pulled out"] == (half, 1) and res["not there"] == ("no mouse", 1)
+        finally:
+            m.close()
+
+    def t_glorious_writes_do_not_disturb_the_filter(self):
+        """1000 movements a second and clicks go through the filter while levels and colours are written."""
+        if self.which != "rust":
+            return None
+        import threading
+        m = GloriousMouse("cable")
+        try:
+            self.start({"*": {"debounce_ms": 10}})
+            d = self.copy(name=m.NAME + " Mouse")     # the kernel names its parts
+            pid, stop, out = self.proc.pid, threading.Event(), []
+
+            def listen():
+                while not stop.is_set():
+                    out.extend(self.events(d, 0.05))
+            t = threading.Thread(target=listen)
+            t.start()
+            writer = subprocess.Popen(["/usr/bin/sh", "-c", "for i in 1 2 3; do /glorious_levels " + " ".join(self.LEVELS)
+                                       + "; /clickwell-rs --light ff7a3c 60; done"], stdout=subprocess.DEVNULL)
+            n, held, clicks, at = 0, 0, 0, time.monotonic()
+            while writer.poll() is None:
+                if n % 100 == 0:
+                    held ^= 1
+                    clicks += held
+                m.move(1, 0, held)
+                n += 1
+                at += 0.001
+                time.sleep(max(0.0, at - time.monotonic()))
+            m.move(0, 0, 0)
+            time.sleep(0.3)
+            stop.set()
+            t.join()
+            moved = sum(e[2] for e in out if e[:2] == (2, 0))
+            down = out.count((1, 0x110, 1))
+            got = len(m.take())
+            say(f"     {got} reports written; moved {moved} of {n}, clicks {down} of {clicks}; same filter still runs:",
+                self.proc.poll() is None and self.proc.pid == pid)
+            return got == 9 and (moved, down) == (n, clicks) and self.proc.poll() is None and "gone" not in out
+        finally:
+            m.close()
+
     # -------------------------------------------------------- numbers
     def delay(self, filtered):
         """Median and 99th percentile, in microseconds, from writing an event to its kernel
@@ -1100,8 +1345,9 @@ class Guest:
         only = [w for w in Path("/only").read_text().split(",") if w]
         for name in [n for n in dir(self) if n.startswith("t_") and (not only or any(w in n for w in only))]:
             self.fake = self.mouse()
-            for old in Path("/root/.config/clickwell").glob("light*"):
-                old.unlink()
+            for old in Path("/root/.config/clickwell").iterdir() if self.SENT.parent.exists() else ():
+                if old.name.startswith(("light", "glorious")):
+                    old.unlink()
             time.sleep(0.2)
             try:
                 ok = getattr(self, name)()

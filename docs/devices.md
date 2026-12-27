@@ -26,7 +26,14 @@ Notes:
   it on exit (also on SIGTERM/SIGINT). A server you started yourself is left alone.
 - OpenRGB colours are scaled by brightness unless the mode has hardware brightness.
 
+The Rust version has one more built-in driver, `crates/core/src/devices/glorious.rs` (Glorious Model I 2 Wireless:
+lighting, effects, a list of DPI levels with the report rate). Its mouse is `write_only`: it can't be read and is
+sent something only after a change by hand. See [glorious-protocol.md](glorious-protocol.md).
+
 ## Testing without the hardware
+
+`tests/vm/filter_vm.py --only glorious` tests that driver in a virtual machine against a virtual mouse with the real
+one's descriptors. The rest of this section is about the Python version.
 
 Unit tests (`tests/test_devices.py`) cover OpenRGB packet encoding/decoding (including a fake
 SDK server on localhost) and the ratbag D-Bus mapping (fake bus).

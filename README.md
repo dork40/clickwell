@@ -138,6 +138,7 @@ what the chosen one supports:
 | Provider | Mice | What |
 |---|---|---|
 | Built-in | HyperX Pulsefire Haste (wired, `03f0:0f8f`) | colour, brightness, on/off, saved in the mouse |
+| Built-in (Rust version) | Glorious Model I 2 Wireless (cable `093a:821a`, receiver `093a:821d`) | colour, brightness, effects, DPI levels, report rate; battery through the receiver. Not tried on the real mouse yet |
 | [libratbag](https://github.com/libratbag/libratbag) (`ratbagd`, D-Bus) | Logitech G/MX (HID++), SteelSeries, Roccat, some Razer, Glorious/Sinowealth, ... — [device list](https://github.com/libratbag/libratbag/tree/master/data/devices) | DPI, polling rate, button mapping, LEDs, written to the mouse |
 | [OpenRGB](https://openrgb.org) (SDK server, port 6742) | hundreds of RGB mice — [device list](https://openrgb.org/devices.html) | colour, brightness, effects |
 
@@ -149,7 +150,12 @@ provider knows your mouse, Clickwell says so; there's no hardware control for it
 **Honestly tested:** the HyperX on real hardware; listing controllers from a real OpenRGB 1.1 server;
 ratbagd starting and listing devices (none supported on the test PC). The libratbag and OpenRGB
 write paths are covered by unit tests against fakes and by emulated devices (see [docs/devices.md](docs/devices.md)),
-not by real Logitech/Razer/SteelSeries mice. Reports welcome.
+not by real Logitech/Razer/SteelSeries mice. The Glorious Model I 2 was tested as a virtual mouse only. Reports welcome.
+
+Glorious protocol: [docs/glorious-protocol.md](docs/glorious-protocol.md). It needs the udev rule
+[70-clickwell-glorious.rules](data/70-clickwell-glorious.rules), which *Health check* offers to add. This mouse can't be
+read: Clickwell shows what it last sent. DPI levels go to the mouse all together with *Save to mouse*, nothing
+before that.
 
 HyperX protocol: [docs/hyperx-protocol.md](docs/hyperx-protocol.md). The light needs the udev rule
 [70-clickwell-hyperx.rules](data/70-clickwell-hyperx.rules). *Health check* in the menu offers to add it; replug the

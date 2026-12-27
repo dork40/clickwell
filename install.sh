@@ -8,7 +8,9 @@ bin=$HOME/.local/bin
 
 if [ "$1" = "--uninstall" ]; then
     systemctl --user disable --now clickwell-debounce.service clickwell.service 2>/dev/null || true
-    [ -f /etc/udev/rules.d/70-clickwell-hyperx.rules ] && sudo rm -f /etc/udev/rules.d/70-clickwell-hyperx.rules
+    for r in hyperx glorious; do
+        [ ! -f "/etc/udev/rules.d/70-clickwell-$r.rules" ] || sudo rm -f "/etc/udev/rules.d/70-clickwell-$r.rules"
+    done
     rm -rf "$dest" "$bin/clickwell" "$share/applications/io.github.dork40.Clickwell.desktop" \
            "$share/icons/hicolor/scalable/apps/io.github.dork40.Clickwell.svg"
     echo "Clickwell removed. Your settings are still in ~/.config/clickwell."
@@ -54,6 +56,16 @@ if ! cmp -s "$here/data/70-clickwell-hyperx.rules" "$rules" 2>/dev/null; then
     if sudo install -m644 "$here/data/70-clickwell-hyperx.rules" "$rules"; then
         sudo udevadm control --reload-rules
         sudo udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=03f0 --attr-match=idProduct=0f8f || true
+    fi
+fi
+# The same for a Glorious Model I 2 Wireless, only if one is plugged in (the Rust version controls it).
+rules=/etc/udev/rules.d/70-clickwell-glorious.rules
+if grep -qsE '^HID_ID=0003:0000093A:0000821[AD]$' /sys/class/hidraw/*/device/uevent &&
+    ! cmp -s "$here/data/70-clickwell-glorious.rules" "$rules" 2>/dev/null; then
+    echo "Installing udev rule for the Glorious Model I 2 (needs sudo)..."
+    if sudo install -m644 "$here/data/70-clickwell-glorious.rules" "$rules"; then
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --action=change --subsystem-match=hidraw || true
     fi
 fi
 command -v update-desktop-database >/dev/null && update-desktop-database "$share/applications" 2>/dev/null || true

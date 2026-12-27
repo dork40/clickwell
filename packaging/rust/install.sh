@@ -38,6 +38,10 @@ install -Dm755 "$target/clickwell-rs-window" "$bin/clickwell-rs-window"
 install -Dm644 "data/$id.svg" "$share/icons/hicolor/scalable/apps/$id.svg"
 mkdir -p "$share/applications"
 sed "s|^Exec=.*|Exec=\"$bin/clickwell-rs\"|" "data/$id.desktop" >"$share/applications/$id.desktop"
+if grep -qsE '^HID_ID=0003:0000093A:0000821[AD]$' /sys/class/hidraw/*/device/uevent &&
+    [ ! -f /etc/udev/rules.d/70-clickwell-glorious.rules ]; then
+    echo "For the settings inside your Glorious mouse, open the health check in the menu once: it adds a udev rule."
+fi
 echo "Installed. Open \"Clickwell (Rust preview)\" from your app menu."
 if pgrep -x clickwell-rs-wi >/dev/null 2>&1; then
     echo "It is open now with the old version: close it and open it again."
